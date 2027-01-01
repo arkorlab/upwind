@@ -306,12 +306,14 @@ export async function handleForeground(
   } else if (outcome.kind === 'failed' && outcome.renderFailed === true) {
     return { response: undefined, outcome: outcome.kind, usual: failed };
   }
-  const data = await foregroundPagesData(input, store, regenerated, outcome);
-  const response = await answerFromJob(
-    job,
-    outcome,
-    data ?? documentWant(input, job.store, regenerated.route),
-  );
+  // The edge asks for a route body through the same foreground path as a document. Treating
+  // it as HTML replaced the handler's media type on just the response that refreshed it.
+  const want: Want =
+    regenerated.kind === 'app-route'
+      ? { representation: 'route-body', url: regenerated.pathname }
+      : ((await foregroundPagesData(input, store, regenerated, outcome)) ??
+        documentWant(input, job.store, regenerated.route));
+  const response = await answerFromJob(job, outcome, want);
   if (served !== null && response !== undefined && failedInstead(outcome.kind, response)) {
     releaseStream(response.body, 'the generation it would have replaced answers instead');
     return { response: undefined, outcome: outcome.kind, usual: failed };

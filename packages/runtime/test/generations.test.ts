@@ -251,6 +251,27 @@ describe("a route handler's generation", () => {
     vi.mocked(invokeNodeHandler).mockReset();
   });
 
+  it('keeps the media type on the response that regenerates a route body for the edge', async () => {
+    const runtime = runtimeFor(fakeAuthority(SCOPE));
+    const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
+    const pending: Promise<unknown>[] = [];
+    vi.mocked(invokeNodeHandler).mockImplementation(
+      answering('price\n42', { headers: { ...OWN, 'cache-control': ISR } }),
+    );
+
+    const first = await withClock(T0, () =>
+      handleForeground(inFront(runtime, FEED, pending), store),
+    );
+    await expect(first.response?.text()).resolves.toBe('price\n42');
+    await settle(pending);
+    const next = await serve(runtime, store, SOURCE, T0 + SECOND);
+
+    expect(first.response?.headers.get('content-type')).toBe('text/csv');
+    expect(next?.headers.get('content-type')).toBe('text/csv');
+    await expect(next?.text()).resolves.toBe('price\n42');
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
   it('answers with the headers the handler gave it, seeded and regenerated', async () => {
     const authority = fakeAuthority(SCOPE);
     const runtime = runtimeFor(authority);
