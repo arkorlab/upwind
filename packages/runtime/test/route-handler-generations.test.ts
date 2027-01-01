@@ -98,7 +98,7 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     await Promise.all(pending);
     return body;
   }
-  async function publish(urlPath: string, at = NOW) {
+  async function publish(urlPath: string, at = NOW, onlyGenerated = false) {
     const context = requestContextFor({
       tables: { ...tables, waitUntil },
       runtime: cache,
@@ -107,7 +107,8 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
       startedAt: at,
       clock: at,
     });
-    await withClock(at, () => withRequestContext(context, () => platformRevalidate({ urlPath })));
+    const input = { urlPath, opts: { unstable_onlyGenerated: onlyGenerated } };
+    await withClock(at, () => withRequestContext(context, () => platformRevalidate(input)));
     return context.invalidated;
   }
   return { read, requestRoute, publish, authority, cache, pending, load };
@@ -859,6 +860,96 @@ describe('static GET Route Handler generations', () => {
     expect(answer.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
     expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
   });
+
+  it('builds the shared GET protocol headers independently of the incoming request', async () => {
+    const { read, publish } = deployment();
+    const pathname = '/daily/own-headers';
+    await read(DAILY, pathname, NOW, {
+      'x-matched-path': '/other',
+      'x-prerender-revalidate': 'external',
+      'x-prerender-revalidate-if-generated': '1',
+      'x-next-revalidated-tags': 'daily',
+      'x-next-revalidate-tag-token': 'outside',
+    });
+    const request = vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].request;
+    expect(request?.headers.get('host')).toBe('localhost:3000');
+    expect(request?.headers.has('x-matched-path')).toBe(false);
+    expect(request?.headers.has('x-prerender-revalidate')).toBe(false);
+    expect(request?.headers.has('x-prerender-revalidate-if-generated')).toBe(false);
+    expect(request?.headers.has('x-next-revalidated-tags')).toBe(false);
+    expect(request?.headers.has('x-next-revalidate-tag-token')).toBe(false);
+
+    await publish(pathname, NOW + 50);
+    const manual = vi.mocked(invokeNodeHandler).mock.calls[1]?.[0].request;
+    expect(manual?.headers.get('x-prerender-revalidate')).toBe('draft-token');
+  });
+
+  it('publishes a manual refresh requested before the first GET asks for its lease', async () => {
+    const { cache, requestRoute, publish, read, authority } = deployment();
+    const path = '/daily/before-lease';
+    const leases = vi.spyOn(cache.host, 'startAttempt');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const first = await requestRoute(DAILY, path);
+      await expect(first.json()).resolves.toStrictEqual({ path, count: 1 });
+      expect(leases).not.toHaveBeenCalled();
+      const manual = publish(path, NOW + 1);
+      await vi.advanceTimersByTimeAsync(50);
+      await manual;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(leases.mock.calls.map(([request]) => request.reason)).toStrictEqual(['miss', 'manual']);
+    expect(authority.commits).toHaveLength(2);
+    await expect(read(DAILY, path, NOW + 100)).resolves.toStrictEqual({ path, count: 2 });
+  });
+
+  it.each([false, true])(
+    'orders manual revalidation after the first GET has ended but is still committing (onlyGenerated %s)',
+    async (onlyGenerated) => {
+      const { cache, requestRoute, pending, publish, authority } = deployment();
+      const pathname = '/daily/before-commit';
+      Object.defineProperty(cache.host, 'maxFirstGetBytes', { value: undefined });
+      const committing = Promise.withResolvers<true>();
+      const release = Promise.withResolvers<true>();
+      const commit = cache.host.commit.bind(cache.host);
+      vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
+        committing.resolve(true);
+        await release.promise;
+        return commit(...args);
+      });
+      const start = cache.host.startAttempt.bind(cache.host);
+      const leases = vi.spyOn(cache.host, 'startAttempt').mockImplementation((request) => {
+        if (request.reason === 'manual' && authority.commits.length === 0)
+          return Promise.resolve({ kind: 'busy' });
+        return start(request);
+      });
+      const first = await requestRoute(DAILY, pathname);
+      await expect(first.json()).resolves.toStrictEqual({ path: pathname, count: 1 });
+      await committing.promise;
+      expect(authority.commits).toHaveLength(0);
+      const headers = { 'cache-control': 's-maxage=60', 'set-cookie': 'locale=fr; Path=/' };
+      vi.mocked(invokeNodeHandler).mockResolvedValueOnce(new Response('private', { headers }));
+      // The next request can arrive with the first commit still in flight. Only the
+      // revalidator needs to wait for the previous lease, never the visitor above.
+      const released = setTimeout(() => {
+        release.resolve(true);
+      }, 50);
+      try {
+        await publish(pathname, NOW + 100, onlyGenerated);
+      } finally {
+        clearTimeout(released);
+        release.resolve(true);
+        await Promise.all(pending);
+      }
+      expect(leases.mock.calls.map(([request]) => request.reason)).toStrictEqual([
+        'miss',
+        'manual',
+      ]);
+      expect(authority.commits).toHaveLength(1);
+      expect(authority.invalidations).toStrictEqual([[`_N_T_${pathname}`]]);
+    },
+  );
 
   it.each(['expired', 'manual'] as const)(
     'retires a shared GET that starts setting cookies during %s revalidation',

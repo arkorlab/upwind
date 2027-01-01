@@ -38,7 +38,14 @@ export function routeHandlerManifest(): Buffer<ArrayBuffer> {
       parentOutputId: DAILY,
       groupId: 2,
       allowQuery: ['nxtPid'],
-      allowHeader: ['Host', 'x-matched-path', 'x-prerender-revalidate'],
+      allowHeader: [
+        'Host',
+        'x-matched-path',
+        'x-prerender-revalidate',
+        'x-prerender-revalidate-if-generated',
+        'x-next-revalidated-tags',
+        'x-next-revalidate-tag-token',
+      ],
       bypassFor: [{ type: 'header', key: 'x-preview' }],
     },
     {
@@ -82,6 +89,7 @@ export function routeHandlerManifest(): Buffer<ArrayBuffer> {
   const entrypoints = routes.map((id) => ({ id, pathname: id, kind: 'app-route' }));
   const manifest = {
     ...manifestOf(),
+    bypassToken: 'draft-token',
     config: { ...manifestOf().config, i18n: { locales: ['en', 'fr'], defaultLocale: 'en' } },
     entrypoints,
     prerenders: packPrerenders(prerenders),

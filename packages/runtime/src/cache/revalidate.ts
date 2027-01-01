@@ -15,6 +15,7 @@ import {
   type RouteEntryDescriptor,
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
+import { withDeadline } from '@stayingupwind/core/util';
 
 import { forgetDynamic } from '../dynamic-misses.ts';
 import { nodeHandlerOf } from '../entries.ts';
@@ -35,6 +36,7 @@ import { requestContext } from './context.ts';
 import { currentGeneration } from './current.ts';
 import { generationClassShell } from './generation-tags.ts';
 import { invalidateNow } from './handlers.ts';
+import { publishingKeyOf } from './publishing.ts';
 import { regenerate } from './regenerate.ts';
 import type { CacheRuntime } from './runtime.ts';
 
@@ -265,6 +267,23 @@ function manualEntry(
   throw new Error(`revalidate: no page answers ${pathname}`);
 }
 
+/**
+ * A manual refresh can follow the first GET's last byte while the same
+ * isolate is still publishing it. Order the refresh after that write, before
+ * testing onlyGenerated or asking for the lease. The old render never answers
+ * the refresh. Bound the wait in case the first request was cancelled.
+ */
+async function afterFirstGet(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+): Promise<void> {
+  if (descriptor.kind !== 'app-route' || runtime.publishing.size === 0) return;
+  const key = await publishingKeyOf(runtime, descriptor);
+  const first = key === undefined ? undefined : runtime.publishing.get(key);
+  if (first?.needsCurrentPull === true)
+    await withDeadline(first.published, runtime.holdMs, 'first GET publication');
+}
+
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
   const context = requestContext();
   if (context?.runtime === undefined) {
@@ -278,6 +297,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const selected = manualEntry(store, pathname, onlyGenerated);
   if (selected === undefined) return;
   const { shell, descriptor } = selected;
+  await afterFirstGet(runtime, descriptor);
   if (onlyGenerated && !(await alreadyGenerated(runtime, context.waitUntil, descriptor, shell))) {
     return;
   }

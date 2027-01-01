@@ -98,7 +98,10 @@ function staticRequest(input: StaticRenderInput): Request {
   const pathname = input.renderPathname ?? input.pathname;
   const url = route ? new URL(`${ROUTE_ORIGIN}${pathname}`) : new URL(pathname, input.request.url);
   const headers = new Headers(STATIC_REQUEST_HEADERS);
-  if (input.allowHeader !== undefined) {
+  // A shared Route Handler has no application headers in its key. Its build
+  // protocol fields come from this render alone, including on a native server
+  // where the visitor's headers have not passed through the edge.
+  if (!route && input.allowHeader !== undefined) {
     for (const name of input.allowHeader) {
       const value = input.request.headers.get(name);
       if (value !== null) {
@@ -106,7 +109,6 @@ function staticRequest(input: StaticRenderInput): Request {
       }
     }
   }
-  // Next.js includes Host in allowHeader, so apply the build host last.
   const host = route ? url.host : input.request.headers.get('host');
   if (host !== null) headers.set('host', host);
   headers.set(INVOCATION_HEADER, input.invocationId);

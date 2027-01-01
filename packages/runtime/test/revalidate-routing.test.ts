@@ -233,7 +233,7 @@ function revalidate(
     {
       request: new Request('https://app.test/api/revalidate'),
       tables: { app: { entries: {} }, edge: { entries: {} } },
-      runtime: { scopeId: SCOPE } as CacheRuntime,
+      runtime: { scopeId: SCOPE, publishing: { size: 0 } } as CacheRuntime,
       startedAt: 0,
       fetchStarts: new Map(),
       waitUntil: () => {
