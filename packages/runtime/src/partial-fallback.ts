@@ -93,7 +93,10 @@ async function standsAsBuilt(
   const recorded = recordedTagsOf(shell);
   if (recorded.some((tag) => tagKindOf(tag) !== 'next-implicit')) return false;
   const { kind, route, pathname } = target.descriptor;
-  const tags = hostTagsOf([...recorded, ...implicitTagsFor(appPathFor(kind, route), pathname)]);
+  const tags = hostTagsOf([
+    ...recorded,
+    ...implicitTagsFor(appPathFor(kind, route, recorded), pathname),
+  ]);
   // A mark the view let go of is none it says nothing of (`TagState.holdsWhole`).
   const untouched = (): boolean =>
     tags.every((tag) => runtime.tags.holdsWhole(tag)) && runtime.tags.staleAtOf(tags) === 0;

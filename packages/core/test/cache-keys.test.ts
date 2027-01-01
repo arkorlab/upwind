@@ -130,6 +130,18 @@ describe('tags', () => {
     expect(implicitTagsFor(appPathFor('app-page', '/'), '/')).toContain('_N_T_/index');
   });
 
+  it('uses grouped source tags only for their matching route and leaf', () => {
+    const tags = [
+      '_N_T_/(other)/info/page',
+      '_N_T_/(api)/blog/[slug]/route',
+      '_N_T_/blog/(public)/(posts)/[slug]/page',
+    ];
+    expect(appPathFor('app-page', '/blog/[slug]', tags)).toBe('/blog/(public)/(posts)/[slug]/page');
+    expect(appPathFor('app-route', '/blog/[slug]', tags)).toBe('/(api)/blog/[slug]/route');
+    expect(appPathFor('app-page', '/blog', tags)).toBe('/blog/page');
+    expect(appPathFor('app-page', '/', ['_N_T_/(shop)/page'])).toBe('/(shop)/page');
+  });
+
   it('reads a cache tags header in order, once each', () => {
     expect(parseCacheTagsHeader('posts, _N_T_/layout,,posts , post:1')).toStrictEqual([
       'posts',

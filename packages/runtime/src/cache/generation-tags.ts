@@ -40,7 +40,7 @@ export function generationTagValues(
   const implicit =
     descriptor.kind === 'pages'
       ? []
-      : implicitTagsFor(appPathFor(descriptor.kind, descriptor.route), concrete);
+      : implicitTagsFor(appPathFor(descriptor.kind, descriptor.route, recorded), concrete);
   const values = new Set(recorded);
   for (const value of implicit) {
     values.add(value);

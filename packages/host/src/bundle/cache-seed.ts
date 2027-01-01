@@ -145,7 +145,7 @@ export function buildTagsOf(kind: RouteEntryKind, prerender: Prerender): Generat
   const recorded = parseCacheTagsHeader(headerText(prerender.initialHeaders?.[CACHE_TAGS_HEADER]));
   const concrete = standsForClass(prerender) ? undefined : prerender.pathname;
   const implicit =
-    kind === 'pages' ? [] : implicitTagsFor(appPathFor(kind, prerender.route), concrete);
+    kind === 'pages' ? [] : implicitTagsFor(appPathFor(kind, prerender.route, recorded), concrete);
   const values = new Set(recorded);
   for (const value of implicit) {
     values.add(value);

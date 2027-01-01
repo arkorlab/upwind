@@ -212,19 +212,30 @@ export function parseCacheTagsHeader(value: string | undefined | null): string[]
  * leaf (`/blog/[slug]` → `/blog/[slug]/page`). A Pages Router page has no such path, and no
  * implicit tags: `revalidatePath` reaches it through its own pathname alone.
  */
-export function appPathFor(kind: RouteEntryKind, route: string): string {
+export function appPathFor(
+  kind: RouteEntryKind,
+  route: string,
+  recorded?: readonly string[],
+): string {
+  if (kind === 'pages') return route;
   const base = route === '/' ? '' : route;
-  switch (kind) {
-    case 'app-page': {
-      return `${base}/page`;
-    }
-    case 'app-route': {
-      return `${base}/route`;
-    }
-    case 'pages': {
-      return route;
-    }
+  const leaf = kind === 'app-route' ? '/route' : '/page';
+  const path = base + leaf;
+  // The public route loses groups. Rebuilding its layout tags from that URL would also
+  // invalidate /(help)/products/faq when only /products/layout changed. Next.js records
+  // the source path in its page or route tag, including at regeneration.
+  if (recorded === undefined) return path;
+  for (const tag of recorded) {
+    if (!tag.startsWith(IMPLICIT_TAG_PREFIX) || !tag.endsWith(leaf) || !tag.includes('/('))
+      continue;
+    const source = tag.slice(IMPLICIT_TAG_PREFIX.length);
+    const visible = source
+      .split('/')
+      .filter((part) => !(part.startsWith('(') && part.endsWith(')')))
+      .join('/');
+    if (visible === path) return source;
   }
+  return path;
 }
 
 /**

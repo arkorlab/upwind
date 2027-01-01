@@ -236,6 +236,26 @@ describe("the build's generation of a route", () => {
     ]);
   });
 
+  it('keeps a grouped source layout separate from the visible URL when seeding', () => {
+    const path = '/products/faq';
+    const page = {
+      ...rootPrerender(),
+      route: path,
+      pathname: path,
+      initialHeaders: {
+        'x-next-cache-tags':
+          'help,_N_T_/layout,_N_T_/(help)/products/layout,_N_T_/(help)/products/faq/page',
+      },
+    };
+    const tags = buildTagsOf('app-page', page).map(({ value }) => value);
+
+    expect(tags).toContain('help');
+    expect(tags).toContain('_N_T_/products/faq');
+    expect(tags).toContain('_N_T_/(help)/products/layout');
+    expect(tags).not.toContain('_N_T_/products/layout');
+    expect(tags).not.toContain('_N_T_/products/faq/page');
+  });
+
   it('gives a class shell no pathname tag, and a Pages route no derived tag at all', () => {
     const itemsShell = prerenderNamed('/items/[id]');
 
