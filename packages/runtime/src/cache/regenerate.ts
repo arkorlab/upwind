@@ -466,8 +466,11 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   const atOnce = answeringAtOnce(runtime, target.reason, entryId);
   if (atOnce !== undefined)
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
+  // When an empty GET has already ended but its pull is still out, check the outstanding
+  // lease as usual. A second speculative render could return different headers or status.
   if (
     kept?.attemptId === undefined &&
+    kept?.render.html.byteLength !== 0 &&
     target.reason === 'miss' &&
     target.replaces === null &&
     target.descriptor.kind === 'app-route'

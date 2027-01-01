@@ -13,10 +13,13 @@ type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
 async function publishFirst(start: Start, first: CompletedRender): Promise<PublishOutcome> {
   try {
     // A call begun while constructing the response still competes with its first bytes in
-    // workerd. Give the runtime a turn to send them. The end still waits for this first publish.
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    // workerd. Give the runtime a turn to send them. An empty answer ends with its headers,
+    // so ask for its lease immediately, without waiting for it, ahead of the next request.
+    if (first.render.html.byteLength > 0) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
     const outcome = await start(first);
     if (outcome.kind === 'accepted') return await outcome.published;
     if (outcome.kind === 'refused' || outcome.kind === 'failed') return outcome;
@@ -85,12 +88,12 @@ export async function firstRoute(
     at: nowMs(),
   };
   const completion = publishFirst(start, first);
-  // Two requests can both finish rendering before either has a lease. Let the first complete
-  // capture answer the other miss if the tag view is already current. Never join a pending
-  // handler from another Workers request or wait for a regional operation for the first byte.
+  // Two requests can both finish rendering before either has a lease. An empty response may
+  // already have ended before the tag pull comes back. Keep its status and headers available
+  // then too. Only a current view can let either answer another miss (answeringAtOnce).
   const published =
     entryId !== undefined &&
-    runtime.tags.syncedWithinHold(first.at) &&
+    (first.render.html.byteLength === 0 || runtime.tags.syncedWithinHold(first.at)) &&
     runtime.publishing.get(entryId) === undefined
       ? answeringUntilSettled(input, undefined, first, {
           key: entryId,

@@ -211,7 +211,6 @@ describe('static GET Route Handler generations', () => {
 
   it.each([200, 204])('sends empty GETs (%i) before the first lease comes back', async (status) => {
     const { requestRoute, cache, pending, authority } = deployment();
-    await cache.tags.sync(cache.host, NOW);
     const gate = Promise.withResolvers<true>();
     const start = cache.host.startAttempt.bind(cache.host);
     const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementation(async (input) => {
@@ -235,7 +234,9 @@ describe('static GET Route Handler generations', () => {
       await vi.waitFor(() => {
         expect(lease).toHaveBeenCalledTimes(1);
         expect(received).toBe(status);
+        expect(cache.tags.syncedWithinHold(NOW)).toBe(true);
       });
+      await expect(visit()).resolves.toBe(status);
       expect(authority.commits).toHaveLength(0);
     } finally {
       gate.resolve(true);
