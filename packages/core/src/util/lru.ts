@@ -216,6 +216,13 @@ export class TtlCache<K, V> {
     return entry !== undefined && entry.expiresAt > this.#now();
   }
 
+  /** Check this exact write later, even if its replacement carries the same value. */
+  whileCurrent(key: K): () => boolean {
+    const entry = this.#entries.get(key);
+    return () =>
+      entry !== undefined && this.#entries.get(key) === entry && entry.expiresAt > this.#now();
+  }
+
   get(key: K): V | undefined {
     const hit = this.peek(key);
     if (hit === undefined || hit.stale) {

@@ -60,6 +60,27 @@ describe('lru', () => {
 });
 
 describe('ttlCache', () => {
+  it('distinguishes equal writes without renewing their order or lifetime', () => {
+    let now = 0;
+    const cache = new TtlCache<string, null>(100, 2, () => now);
+    const missing = cache.whileCurrent('a');
+    cache.set('a', null);
+    expect(missing()).toBe(false);
+    const first = cache.whileCurrent('a');
+    expect(first()).toBe(true);
+    cache.set('a', null);
+    expect(first()).toBe(false);
+    cache.set('b', null);
+    const replaced = cache.whileCurrent('a');
+    expect(replaced()).toBe(true);
+    cache.set('c', null);
+    expect(replaced()).toBe(false);
+    const expiring = cache.whileCurrent('b');
+    expect(expiring()).toBe(true);
+    now = 100;
+    expect(expiring()).toBe(false);
+  });
+
   it('consumes a recent expiry once, never a live replacement or a value past the limit', () => {
     let now = 0;
     const cache = new TtlCache<string, number>(100, 2, () => now, {

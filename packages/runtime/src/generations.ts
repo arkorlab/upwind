@@ -527,7 +527,7 @@ export async function serveFromGeneration(
   const want = wantOf(source);
   // Only a record that came late, and only after an invalidation: everything else is answered as
   // the record it read says, with nothing more asked or waited for.
-  const late = lateLookup(job, first);
+  const late = lateLookup(job, first, source);
   const lookup = late === undefined ? first : await late;
   // One regeneration of an entry a request. A foreground one that answered nothing has had it
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is

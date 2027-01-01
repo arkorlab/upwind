@@ -218,6 +218,8 @@ async function land(runtime: CacheRuntime, entryId: string, read: RecordRead): P
     const pack = await read.pack;
     if (runtime.recordReads.get(entryId) === read) {
       runtime.recordMemo.set(entryId, pack);
+      if (pack === null && read.confirmMiss === true)
+        read.missHeld = runtime.recordMemo.whileCurrent(entryId);
     }
   } catch {
     // What went wrong is for the requests that waited on the read to say, under their deadlines.
@@ -533,6 +535,7 @@ export async function currentGeneration(
       pack = remembered.value;
     }
   } catch (error) {
+    if (read !== undefined && descriptor.kind === 'app-route') read.confirmMiss = true;
     runtime.log('delivery record not read', { entryId, detail: detail(error) });
     return {
       kind: 'unavailable',

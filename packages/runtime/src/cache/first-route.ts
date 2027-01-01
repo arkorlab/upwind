@@ -1,7 +1,12 @@
 import { nowMs } from './clock.ts';
 import { currentGenerationAfterResponse, freshHeldGeneration } from './current.ts';
 import { HeldTags } from './held-tags.ts';
-import { answeringAtOnce, answeringUntilSettled, type CompletedRender } from './publishing.ts';
+import {
+  answeringAtOnce,
+  answeringUntilSettled,
+  type CompletedRender,
+  firstStillCurrent,
+} from './publishing.ts';
 import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
 import type { CacheRuntime } from './runtime.ts';
 import type { StaticRender } from './static-pages.ts';
@@ -15,7 +20,7 @@ type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
  * the first bytes, within that read's own lifetime. No second primary read. A failure, an
  * inconclusive copy or a read overtaken by a commit or invalidation leaves the render private.
  */
-async function confirmedMiss(input: RegenerationInput): Promise<boolean> {
+async function confirmedMiss(input: RegenerationInput, first: CompletedRender): Promise<boolean> {
   const { pendingGet, runtime, target, waitUntil } = input;
   if (pendingGet === undefined) return false;
   const found = await currentGenerationAfterResponse(
@@ -27,8 +32,8 @@ async function confirmedMiss(input: RegenerationInput): Promise<boolean> {
   return (
     found.kind === 'none' &&
     found.newerUnavailable !== true &&
-    !runtime.tags.knowsOfInvalidation &&
-    runtime.recordMemo.get(pendingGet.entryId) === null
+    pendingGet.read.missHeld?.() === true &&
+    firstStillCurrent(input, first, pendingGet.entryId)
   );
 }
 
@@ -46,7 +51,7 @@ async function leaseFirst(
         setTimeout(resolve, 0);
       });
     }
-    if (input.pendingGet !== undefined && !(await confirmedMiss(input)))
+    if (input.pendingGet !== undefined && !(await confirmedMiss(input, first)))
       return { kind: 'refused', reason: 'the original read did not confirm a miss' };
     return await start(first);
   } catch (error) {

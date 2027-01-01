@@ -41,6 +41,11 @@ import { refusedTags } from './tag-bounds.ts';
 const PUBLISHING_PULL_MS = 1000;
 const MS_PER_SECOND = 1000;
 
+type RenderView = Pick<
+  Publishing,
+  'tags' | 'held' | 'observedTagRevision' | 'observedAt' | 'observedLosses' | 'freshUntil'
+>;
+
 /** What a failure says of itself, for the Function's log. */
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -76,7 +81,7 @@ export async function publishingKeyOf(
  * the pull brought the view to (`observedTagRevision`), whenever it says it was made — the
  * invalidation that sent the request here, recorded by the host as the pull was on its way, say.
  */
-function unmarkedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
+function unmarkedSince(runtime: CacheRuntime, publishing: RenderView): boolean {
   const now = nowMs();
   if (publishing.freshUntil !== undefined && now >= publishing.freshUntil) return false;
   return (
@@ -96,7 +101,7 @@ function unmarkedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
  * it. Nothing this isolate holds may say so — it let go of that mark — and the host may refuse the
  * commit for it: the render answers no one in the meantime.
  */
-function heldThroughView(publishing: Publishing): boolean {
+function heldThroughView(publishing: RenderView): boolean {
   const { held, observedTagRevision } = publishing;
   return publishing.tags.every(
     (tag) => held.revisionOf(tag, observedTagRevision) >= observedTagRevision,
@@ -112,7 +117,7 @@ function heldThroughView(publishing: Publishing): boolean {
  * One the view let go of a mark of is one it can say nothing of since, at whatever revision it
  * stands: a mark of the isolate's own, or one told at no revision, is known at none.
  */
-function wholeInView(runtime: CacheRuntime, publishing: Publishing): boolean {
+function wholeInView(runtime: CacheRuntime, publishing: RenderView): boolean {
   return publishing.tags.every((tag) => {
     return (
       runtime.tags.holdsWhole(tag) && !runtime.tags.losses.lostSince(tag, publishing.observedLosses)
@@ -133,7 +138,7 @@ function wholeInView(runtime: CacheRuntime, publishing: Publishing): boolean {
  * any regeneration's — until its commit was in, and a request of the isolate meanwhile was answered
  * with a page of its own, which no request after the commit is answered with.
  */
-function unmovedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
+function unmovedSince(runtime: CacheRuntime, publishing: RenderView): boolean {
   return (
     heldThroughView(publishing) &&
     wholeInView(runtime, publishing) &&
@@ -497,6 +502,19 @@ export interface CompletedRender {
   readonly held: HeldTags;
   readonly began: number;
   readonly at: number;
+}
+
+/** A late miss can authorize a first GET only if that render's own tags still stand. */
+export function firstStillCurrent(
+  { runtime, target }: RegenerationInput,
+  first: CompletedRender,
+  entryId: string,
+): boolean {
+  return unmovedSince(runtime, {
+    ...first,
+    tags: [...generationTagValues(target.descriptor, first.render, entryId, target.isClass)],
+    freshUntil: freshUntil(first.render, first.at),
+  });
 }
 
 /**

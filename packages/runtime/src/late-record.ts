@@ -35,6 +35,12 @@ function invalidatedSinceDeployed(job: Job): boolean {
 // One KV cache interval since the record was last verified (readRecordAnswer).
 const PREVIOUS_ROUTE_MS = 30_000;
 
+/** An old negative lookup has no response a visitor could reuse. */
+function noPreviousGet({ runtime }: Job, entryId: string): boolean {
+  const previous = runtime.recordMemo.peek(entryId)?.value;
+  return (previous === undefined || previous === null) && !runtime.publishing.has(entryId);
+}
+
 /**
  * A slow read of a previously generated GET used to run the handler for one visitor and
  * revert to the stored response for the next. Only the same read, still out at the deadline,
@@ -52,19 +58,19 @@ export async function lateRoute(
   first: (job: Job, source: GenerationSource, want: Want) => Promise<Response | undefined>,
 ): Promise<Response | undefined> {
   const { runtime } = job;
-  if (
-    pending === undefined ||
-    performance.now() >= pending.until ||
-    runtime.recordReads.get(entryId) !== pending.read ||
-    runtime.holdMs <= 0 ||
-    invalidatedSinceDeployed(job)
-  )
+  if (pending === undefined || performance.now() >= pending.until || runtime.holdMs <= 0)
     return undefined;
-  if (runtime.recordMemo.peek(entryId) === undefined && !runtime.publishing.has(entryId)) {
+  // A miss can settle between the deadline and this choice. land has removed the
+  // in-flight read by then. A replaced or discarded read cannot confirm that miss.
+  if (runtime.recordReads.get(entryId) !== pending.read && pending.read.missHeld?.() !== true)
+    return undefined;
+  if (noPreviousGet(job, entryId)) {
     const answer = await first({ ...job, pending }, wanted.source, wanted.want);
     // Even an explicit routing rule must not share the visitor's unconfirmed render.
     return answer && withHeadersChanged(answer, markKept);
   }
+  // Reusing an old answer needs stronger evidence than rendering a new one for this visitor.
+  if (invalidatedSinceDeployed(job)) return undefined;
   const pack = runtime.recordMemo.takeStale(entryId, PREVIOUS_ROUTE_MS - runtime.holdMs);
   if (pack?.header.kind !== 'app-route' || pack.header.source !== 'runtime') return undefined;
   const current = { entryId, pack, validity: judged(runtime, pack, nowMs()) };
@@ -78,10 +84,23 @@ export async function lateRoute(
  * (`lateGeneration`); `undefined`, decided at once, for every other lookup: one that answered, or
  * one late in a deployment nothing was invalidated in, which goes on as it did.
  */
-export function lateLookup(job: Job, first: CurrentLookup): Promise<CurrentLookup> | undefined {
+export function lateLookup(
+  job: Job,
+  first: CurrentLookup,
+  source: GenerationSource,
+): Promise<CurrentLookup> | undefined {
   if (first.kind !== 'unavailable' || !invalidatedSinceDeployed(job)) {
     return undefined;
   }
+  // The longer wait protects a visitor from an older answer. An unbuilt GET without a
+  // previous response can render privately at the usual deadline and check its own tags
+  // behind the response, even if another route in this deployment was invalidated.
+  if (
+    source.onMiss === 'render' &&
+    job.target.descriptor.kind === 'app-route' &&
+    noPreviousGet(job, first.entryId)
+  )
+    return undefined;
   return lateGeneration(job.runtime, first);
 }
 

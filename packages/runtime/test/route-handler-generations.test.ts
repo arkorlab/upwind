@@ -106,6 +106,45 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
   return { read, requestRoute, publish, authority, cache, pending, load };
 }
 
+const LATE_MISSES = [
+  'at the deadline',
+  'after an old miss',
+  'after an unrelated invalidation',
+  'during an unrelated invalidation',
+] as const;
+
+async function delayedFirstGet(when: (typeof LATE_MISSES)[number]) {
+  const { requestRoute, read, cache, pending, authority } = deployment();
+  const path = '/daily/new';
+  const { entryId } = await deriveEntry(SCOPE, {
+    kind: 'app-route',
+    route: DAILY,
+    pathname: path,
+  });
+  const invalidate = () => cache.tags.applyLocal(['other'], { staleAt: NOW, hardExpireAt: NOW });
+  if (when === 'after an unrelated invalidation') invalidate();
+  else if (when === 'after an old miss') {
+    await withClock(NOW - cache.holdMs, () => {
+      cache.recordMemo.set(entryId, null);
+      return Promise.resolve();
+    });
+  }
+  const gate = Promise.withResolvers<Uint8Array | undefined>();
+  const host = vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+  const nearby = vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValue(undefined);
+  vi.spyOn(cache, 'log').mockImplementation((message) => {
+    // Let land finish after the deadline but before the visitor chooses a response.
+    if (message === 'delivery record not read' && when === 'at the deadline')
+      gate.resolve(undefined);
+  });
+  const response = await requestRoute(DAILY, path);
+  if (when === 'during an unrelated invalidation') invalidate();
+  gate.resolve(undefined);
+  const first: unknown = await response.json();
+  await Promise.all(pending);
+  return { first, path, response, host, nearby, authority, read };
+}
+
 describe('static GET Route Handler generations', () => {
   beforeAll(() => {
     vi.mocked(readFileSync).mockReturnValue(routeHandlerManifest());
@@ -116,7 +155,8 @@ describe('static GET Route Handler generations', () => {
   });
 
   it('keeps unlisted members under their own URLs beyond the Next.js response cache', async () => {
-    const { read, authority } = deployment();
+    const { read, authority, cache } = deployment();
+    const tracked = vi.spyOn(cache.recordMemo, 'whileCurrent');
     const first = await read(DAILY, '/daily/next');
     expect(first).toStrictEqual({ path: '/daily/next', count: 1 });
     await expect(read(DAILY, '/daily/other', NOW + 1000)).resolves.toStrictEqual({
@@ -124,6 +164,7 @@ describe('static GET Route Handler generations', () => {
       count: 2,
     });
     await expect(read(DAILY, '/daily/next', NOW + 30_000)).resolves.toStrictEqual(first);
+    expect(tracked).not.toHaveBeenCalled();
     expect(authority.commits).toHaveLength(2);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
   });
@@ -263,7 +304,53 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, path, NOW + 12_000)).resolves.toStrictEqual(first);
   });
 
-  it.each(['record', 'copy', 'failed', 'inconclusive', 'invalidated', 'forgotten'] as const)(
+  it('starts the first GET at 200 ms even after an unrelated invalidation', async () => {
+    const { requestRoute, cache, pending } = deployment();
+    const gate = Promise.withResolvers<Uint8Array | undefined>();
+    const started = Promise.withResolvers<true>();
+    vi.spyOn(cache.host, 'readRecord').mockImplementationOnce(() => {
+      started.resolve(true);
+      return gate.promise;
+    });
+    vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+    cache.tags.applyLocal(['other'], { staleAt: NOW, hardExpireAt: NOW });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const reply = requestRoute(DAILY, '/daily/new');
+    try {
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(199);
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+    } finally {
+      gate.resolve(undefined);
+      await vi.advanceTimersByTimeAsync(2);
+      vi.useRealTimers();
+      await (await reply).text();
+      await Promise.all(pending);
+    }
+  });
+
+  it.each(LATE_MISSES)('keeps the first GET on a confirmed late miss %s', async (when) => {
+    const { first, path, response, host, nearby, authority, read } = await delayedFirstGet(when);
+    expect(first).toStrictEqual({ path, count: 1 });
+    expect(response.headers.get('x-nextjs-cache')).toBe('MISS');
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(nearby).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+    await expect(read(DAILY, path, NOW + 12_000)).resolves.toStrictEqual(first);
+  });
+
+  it.each([
+    'record',
+    'copy',
+    'failed',
+    'inconclusive',
+    'invalidated',
+    'forgotten',
+    'replaced',
+    'replacedDuringCopy',
+  ] as const)(
     'never publishes from a first GET with no confirmed late miss (%s)',
     async (reason) => {
       const { requestRoute, cache, pending, authority } = deployment();
@@ -297,9 +384,23 @@ describe('static GET Route Handler generations', () => {
         forgotten: () => {
           forgetRecord(cache, entry.entryId);
         },
+        replaced: () => {
+          forgetRecord(cache, entry.entryId);
+          // A later negative lookup cannot vouch for the discarded read.
+          cache.recordMemo.set(entry.entryId, null);
+        },
+        replacedDuringCopy: () => {
+          nearby.mockImplementationOnce(() => {
+            cache.recordMemo.set(entry.entryId, null);
+            return Promise.resolve(undefined);
+          });
+        },
       };
       const response = await requestRoute(DAILY, '/daily/new');
-      finish[reason]();
+      await withClock(NOW, () => {
+        finish[reason]();
+        return Promise.resolve();
+      });
       gate.resolve(undefined);
       await expect(response.json()).resolves.toStrictEqual({ path: '/daily/new', count: 1 });
       await Promise.all(pending);
