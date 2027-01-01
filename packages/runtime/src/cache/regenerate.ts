@@ -48,6 +48,7 @@ import {
   answeringWhenSuperseded,
   type CompletedRender,
   givingBack,
+  keepWrittenGet,
   lettingGo,
   publishingKeyOf,
 } from './publishing.ts';
@@ -454,17 +455,15 @@ async function publish(
     // What the render's view held of each of its tags (`HeldTags`), its reads over with it.
     const values = tags.map((tag) => tag.value);
     const heldTagRevisions = held.of(values, observedTagRevision);
+    const made = { at, uploads, tags, observedTagRevision, heldTagRevisions };
     const committed = await runtime.host.commit(
       lease.attemptId,
-      commitRequest(input, lease, render, {
-        at,
-        uploads,
-        tags,
-        observedTagRevision,
-        heldTagRevisions,
-      }),
+      commitRequest(input, lease, render, made),
     );
     if (committed.kind === 'published') {
+      if (committed.standing === true && target.descriptor.kind === 'app-route') {
+        keepWrittenGet(runtime, lease, at);
+      }
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
       // A large record can stay in KV. Its revision still retires earlier copies on the edge.
       const revision = published?.header.revision ?? committed.recordRevision;

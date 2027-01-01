@@ -58,6 +58,7 @@ export async function firstRoute(
   const { runtime } = input;
   const current = entryId === undefined ? undefined : freshHeldGeneration(runtime, entryId);
   if (current !== undefined) return { kind: 'superseded', current };
+  // A committed GET too large to travel back can still be here under the publish budget.
   const winner = answeringAtOnce(runtime, input.target.reason, entryId);
   if (winner !== undefined)
     return { kind: 'busy', publishing: winner.render, published: winner.published };

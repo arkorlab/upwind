@@ -353,8 +353,10 @@ export type CommitOutcome =
        * may still find the generation it replaced (`readRecord`).
        */
       readonly record?: Uint8Array | undefined;
-      /** Where a record too large to hand back stands, as reported by the authority. */
+      /** Where a record that did not travel back stands, possibly beyond this commit. */
       readonly recordRevision?: number | undefined;
+      /** With no bytes returned, the record still names this commit and was never condemned. */
+      readonly standing?: true | undefined;
     }
   | { readonly kind: 'refused'; readonly reason: string };
 

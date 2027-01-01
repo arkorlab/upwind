@@ -317,6 +317,7 @@ describe('native cache', () => {
       kind: 'published',
       generationId: record.header.generationId,
       recordRevision: record.header.revision,
+      standing: true,
     });
   });
 

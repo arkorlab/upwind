@@ -2,6 +2,7 @@ import {
   deriveEntry,
   encodeGenerationPack,
   type GenerationPackHeader,
+  type InvalidationState,
   PACK_SCHEMA_VERSION,
   packBodyDigests,
   policyFromCacheControl,
@@ -83,6 +84,7 @@ interface AuthorityAnswers {
   readonly seq?: number;
   /** Where no record is, the revision the authority says the entry's record stands at. */
   readonly recordRevision?: number;
+  readonly condemned?: InvalidationState;
   /** What a lease is answered with: held by this attempt, or by another. */
   readonly lease?: 'leased' | 'busy';
   /** The record a lease's answer carries, of a later generation than the one judged. */
@@ -127,7 +129,7 @@ function authorityOf(scopeId: string, answers: AuthorityAnswers = {}): FetchLike
           generationId: `generation-${String(answers.seq ?? 1)}`,
           seq: answers.seq ?? 1,
           revision: 9,
-          condemned: null,
+          condemned: answers.condemned ?? null,
           ...(answers.record !== undefined && { record: toBase64(answers.record) }),
           ...(answers.recordRevision !== undefined && { recordRevision: answers.recordRevision }),
         },
@@ -266,6 +268,18 @@ describe('the records a deployment has published', () => {
 
     await expect(readElsewhere(scopeId, 5)).resolves.toBeUndefined();
     await expect(readElsewhere(scopeId, 6)).resolves.toBeUndefined();
+  });
+
+  it('confirms a large generation only while its own revision stands and was not invalidated', async () => {
+    const unchanged = await leaseAndCommit(scopeOfItsOwn(), { recordRevision: 9 });
+    const rewritten = await leaseAndCommit(scopeOfItsOwn(), { recordRevision: 10 });
+    const condemned = await leaseAndCommit(scopeOfItsOwn(), {
+      recordRevision: 9,
+      condemned: { revision: 8, staleAt: NOW },
+    });
+    expect(unchanged).toMatchObject({ standing: true, recordRevision: 9 });
+    expect(rewritten).not.toHaveProperty('standing');
+    expect(condemned).not.toHaveProperty('standing');
   });
 
   it('keep nothing where the commit handed no record back', async () => {

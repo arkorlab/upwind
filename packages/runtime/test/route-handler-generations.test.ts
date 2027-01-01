@@ -377,34 +377,69 @@ describe('static GET Route Handler generations', () => {
     }
   });
 
-  it('uses the generation that arrived while a slower first GET was rendering', async () => {
-    const { requestRoute, read, authority, pending } = deployment();
-    const started = Promise.withResolvers<true>();
-    const finish = Promise.withResolvers<true>();
-    vi.mocked(invokeNodeHandler).mockImplementationOnce(async () => {
-      started.resolve(true);
-      await finish.promise;
-      return Response.json(
-        { path: '/daily/new', count: 99 },
-        { headers: { 'cache-control': 's-maxage=3600' } },
+  it.each([true, 'revision'] as const)(
+    'uses the generation published during a slower first GET (record: %s)',
+    async (handsBackRecords) => {
+      const { requestRoute, read, authority, pending, cache } = deployment(
+        fakeAuthority(SCOPE, { handsBackRecords }),
       );
+      // The local winner is visible before this location sees its record in KV.
+      vi.spyOn(cache.host, 'readRecord').mockResolvedValue(undefined);
+      const started = Promise.withResolvers<true>();
+      const finish = Promise.withResolvers<true>();
+      vi.mocked(invokeNodeHandler).mockImplementationOnce(async () => {
+        started.resolve(true);
+        await finish.promise;
+        return Response.json(
+          { path: '/daily/new', count: 99 },
+          { headers: { 'cache-control': 's-maxage=3600' } },
+        );
+      });
+      const slow = requestRoute(DAILY, '/daily/new');
+      let winner: unknown;
+      try {
+        await started.promise;
+        winner = await read(DAILY, '/daily/new');
+      } finally {
+        finish.resolve(true);
+      }
+      const response = await slow;
+      const body: unknown = await response.json();
+      await Promise.all(pending);
+      expect(winner).toStrictEqual({ path: '/daily/new', count: 1 });
+      expect(body).toStrictEqual(winner);
+      await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(winner);
+      expect(authority.commits).toHaveLength(1);
+      expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
+    },
+  );
+
+  it('stops sharing a large GET at revalidation or an earlier invalidation', async () => {
+    const { read, cache } = deployment(fakeAuthority(SCOPE, { handsBackRecords: 'revision' }));
+    const pathname = '/daily/short';
+    const short = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+    const changed = await publishingKeyOf(cache, {
+      kind: 'app-route',
+      route: DAILY,
+      pathname: '/daily/changed',
     });
-    const slow = requestRoute(DAILY, '/daily/new');
-    let winner: unknown;
-    try {
-      await started.promise;
-      winner = await read(DAILY, '/daily/new');
-    } finally {
-      finish.resolve(true);
-    }
-    const response = await slow;
-    const body: unknown = await response.json();
-    await Promise.all(pending);
-    expect(winner).toStrictEqual({ path: '/daily/new', count: 1 });
-    expect(body).toStrictEqual(winner);
-    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(winner);
-    expect(authority.commits).toHaveLength(1);
-    expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      Response.json({ count: 1 }, { headers: { 'cache-control': 's-maxage=1' } }),
+    );
+    await read(DAILY, pathname);
+    await read(DAILY, '/daily/changed');
+    await withClock(NOW + 100, () => {
+      expect(answeringAtOnce(cache, 'miss', short)).toBeDefined();
+      expect(answeringAtOnce(cache, 'expired', short)).toBeUndefined();
+      expect(answeringAtOnce(cache, 'miss', changed)).toBeDefined();
+      cache.tags.applyLocal(['_N_T_/daily/changed'], { staleAt: NOW + 1, hardExpireAt: NOW + 1 });
+      expect(answeringAtOnce(cache, 'miss', changed)).toBeUndefined();
+      return Promise.resolve();
+    });
+    await withClock(NOW + 1000, () => {
+      expect(answeringAtOnce(cache, 'miss', short)).toBeUndefined();
+      return Promise.resolve();
+    });
   });
 
   it('answers the very first GET from a nearby publication even when KV still says absent', async () => {

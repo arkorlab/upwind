@@ -32,6 +32,7 @@ import type {
 
 import { limitsOf, parseVars } from '../env.ts';
 import { createLogger } from '../logger.ts';
+import { publishedCommit } from '../published-commit.ts';
 import { rememberArtifactFailure } from '../scope/artifacts.ts';
 import {
   applyFail,
@@ -384,12 +385,7 @@ export class NativeAuthority implements CacheHost {
     );
     const result = accepted(await answerCommit(committed, wanted, entryOf, this.#deps()));
     return result.kind === 'published'
-      ? {
-          kind: 'published',
-          generationId: result.generationId,
-          ...(result.recordBytes !== undefined && { record: result.recordBytes }),
-          ...(result.recordRevision !== undefined && { recordRevision: result.recordRevision }),
-        }
+      ? publishedCommit(result, result.recordBytes)
       : { kind: 'refused', reason: result.kind };
   }
 

@@ -17,7 +17,7 @@ export const routes = [DAILY, LOCALIZED, FEED, LIVE, VARY, CATALOG];
 
 // Next.js classifies the built body, but emits a bodyless, unclassified output for the
 // generateStaticParams fallback. A dynamic handler without that output must stay dynamic.
-export function routeHandlerManifest(): Buffer {
+export function routeHandlerManifest(): Buffer<ArrayBuffer> {
   const prerenders: Prerender[] = [
     {
       id: FEED,

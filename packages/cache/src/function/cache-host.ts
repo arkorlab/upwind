@@ -46,6 +46,7 @@ import {
   type UploadedArtifact,
 } from '@stayingupwind/runtime/cache-host';
 
+import { publishedCommit } from '../published-commit.ts';
 import { behindResponse, type FunctionCacheNaming } from './artifacts.ts';
 import { DataCopies } from './data-copies.ts';
 import { Gateway } from './gateway.ts';
@@ -489,14 +490,10 @@ class GatewayHost implements CacheHost {
             : { seq: committed.seq, revision: committed.recordRevision };
         await this.#records?.drop(entryId, than);
       }
-      return {
-        kind: 'published',
-        generationId: committed.generationId,
-        ...(committed.recordRevision !== undefined && { recordRevision: committed.recordRevision }),
-      };
+    } else {
+      await this.#records?.keep(record.entryId, record.bytes, record);
     }
-    await this.#records?.keep(record.entryId, record.bytes, record);
-    return { kind: 'published', generationId: committed.generationId, record: record.bytes };
+    return publishedCommit(committed, record?.bytes);
   }
 
   async fail(attemptId: string, request: FailRequest): Promise<void> {

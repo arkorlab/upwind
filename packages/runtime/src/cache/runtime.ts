@@ -77,7 +77,7 @@ export const PUBLISHING_BYTES = PUBLISHING_MIB * MIB;
  */
 export interface Publishing {
   readonly render: CapturedRender;
-  /** The attempt whose lease the publish holds, absent on a first GET awaiting that decision. */
+  /** Absent before a first GET has a lease or once a large GET has committed without its record. */
   readonly attemptId: string | undefined;
   /** The tags the render leaves on its generation: what an invalidation reaches it by. */
   readonly tags: readonly string[];
@@ -162,9 +162,9 @@ export interface CacheRuntime {
   /**
    * The renders this isolate is publishing, by entry (`Publishing`): a request of the isolate that
    * would regenerate the entry meanwhile is answered from one, as the request that made it was,
-   * rather than with a page of its own (`cache/publishing.ts`). Each goes once its publish has
-   * settled, half a minute after it was made (`PUBLISHING_KEPT_MS`), or when the budget needs the
-   * room (`PUBLISHING_BYTES`).
+   * rather than with a page of its own (`cache/publishing.ts`). Each goes on settlement, after
+   * `PUBLISHING_KEPT_MS`, or when the budget needs the room (`PUBLISHING_BYTES`). A large GET
+   * whose record cannot travel back can stay for the rest of its hold (`keepWrittenGet`).
    */
   readonly publishing: TtlCache<string, Publishing>;
   /**

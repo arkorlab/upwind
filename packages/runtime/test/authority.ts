@@ -85,9 +85,9 @@ export interface FakeAuthorityOptions {
   readonly keepOutputs?: boolean | undefined;
   /**
    * Answer a published commit with the record it laid out (`record`), as the gateway hands one
-   * back for the Function to keep. Off unless asked for: a commit is answered without one otherwise.
+   * back for the Function to keep. A large record travels as its revision alone.
    */
-  readonly handsBackRecords?: boolean | undefined;
+  readonly handsBackRecords?: boolean | 'revision' | undefined;
 }
 
 /** What a commit published beside its document, from the artifacts uploaded under its attempt. */
@@ -194,6 +194,7 @@ export function fakeAuthority(scopeId: string, options: FakeAuthorityOptions = {
       seq,
       revision: seq,
       condemned: null,
+      ...(options.handsBackRecords === 'revision' && { recordRevision: seq }),
       ...(options.handsBackRecords === true &&
         laidOut !== undefined && { record: toBase64(laidOut) }),
     });

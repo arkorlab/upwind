@@ -39,6 +39,7 @@ import { refusedTags } from './tag-bounds.ts';
  * from a render this isolate is publishing: past it, the request goes on as one turned away does.
  */
 const PUBLISHING_PULL_MS = 1000;
+const MS_PER_SECOND = 1000;
 
 /** What a failure says of itself, for the Function's log. */
 function detail(error: unknown): string {
@@ -140,7 +141,7 @@ function unmovedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
 
 /**
  * The render this isolate is publishing of the entry, until it lets go (`CacheRuntime.letGo`).
- * Before its lease is decided a completed first GET can answer only another miss.
+ * A GET awaiting its lease or kept briefly after a large commit can answer only another miss.
  */
 function publishingFor(
   runtime: CacheRuntime,
@@ -379,7 +380,7 @@ async function answeringAsNamed(
 
 /** The renders of `kept` there are, each once. */
 function candidatesOf(kept: readonly (Publishing | undefined)[]): Publishing[] {
-  // A render still waiting for its lease cannot be the generation the authority names.
+  // Only the holder of a lease can be a candidate here.
   return [...new Set(kept)].filter((each): each is Publishing => each?.attemptId !== undefined);
 }
 
@@ -430,6 +431,22 @@ export async function givingBack(
     );
   }
   await returned;
+}
+
+/**
+ * A large record stays in KV, which may still report a miss to a concurrent first GET. Where
+ * the authority confirms this exact generation stands, keep the same sanitized bytes under the
+ * same budget. Give up the lease identity, so it can answer only a miss, subject to all of
+ * answeringAtOnce's tag and age checks, and never beyond the render's own freshness.
+ */
+export function keepWrittenGet(runtime: CacheRuntime, lease: Leased, at: number): void {
+  const { entryId } = lease;
+  const own = runtime.publishing.get(entryId);
+  if (own?.attemptId !== lease.attemptId || runtime.letGo.has(own)) return;
+  const { revalidate, expire } = own.render.cacheControl;
+  const fresh = Math.min(revalidate === false ? Infinity : revalidate, expire ?? Infinity);
+  const ttl = Math.min(own.observedAt + runtime.holdMs, at + fresh * MS_PER_SECOND) - nowMs();
+  if (ttl > 0) runtime.publishing.set(entryId, { ...own, attemptId: undefined }, ttl);
 }
 
 /** The completed render and the view its reads were actually made against. */
