@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { packPrerenders, type Prerender } from '@stayingupwind/core/bundle';
+import { policyFromCacheControl } from '@stayingupwind/core/cache';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
@@ -10,6 +11,7 @@ import { platformRevalidate } from '../src/cache/revalidate.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
 import { serveRouteHandler } from '../src/outputs.ts';
+import { withWritesLanded } from '../src/serve.ts';
 import { getStore } from '../src/store.ts';
 import { fakeAuthority } from './authority.ts';
 import { manifestOf, NOW, SCOPE } from './pages-isr-fixtures.ts';
@@ -28,7 +30,7 @@ const tables = { app: { entries }, edge: { entries: {} } };
 
 // Next.js classifies the built body, but emits a bodyless, unclassified output for the
 // generateStaticParams fallback. A dynamic handler without that output must stay dynamic.
-beforeAll(() => {
+function installManifest() {
   const prerenders: Prerender[] = [
     {
       id: FEED,
@@ -52,21 +54,14 @@ beforeAll(() => {
       bypassFor: [{ type: 'header', key: 'x-preview' }],
     },
   ];
+  const entrypoints = Object.keys(entries).map((id) => ({ id, pathname: id, kind: 'app-route' }));
   const manifest = {
     ...manifestOf(),
-    entrypoints: Object.keys(entries).map((pathname) => ({
-      id: pathname,
-      pathname,
-      kind: 'app-route',
-    })),
+    entrypoints,
     prerenders: packPrerenders(prerenders),
   };
   vi.mocked(readFileSync).mockReturnValue(Buffer.from(JSON.stringify(manifest)));
-});
-
-afterEach(() => {
-  vi.mocked(invokeNodeHandler).mockReset();
-});
+}
 
 function deployment() {
   const authority = fakeAuthority(SCOPE, { handsBackRecords: true });
@@ -86,35 +81,41 @@ function deployment() {
     pending.push(promise);
   };
   let count = 0;
-  vi.mocked(invokeNodeHandler).mockImplementation(({ request }) =>
-    Promise.resolve(
+  vi.mocked(invokeNodeHandler).mockImplementation(({ request }) => {
+    count += 1;
+    return Promise.resolve(
       Response.json(
-        { path: new URL(request.url).pathname, count: ++count },
+        { path: new URL(request.url).pathname, count },
         {
           headers: { 'cache-control': 's-maxage=3600' },
         },
       ),
-    ),
-  );
-  async function read(route: string, pathname: string, now = NOW, headers: HeadersInit = {}) {
-    const request = new Request('https://app.test' + pathname, { headers });
-    return withClock(now, async () => {
-      const answer = await serveRouteHandler(
-        {
-          ...tables,
-          cache,
-          waitUntil,
-          request,
-          initURL: request.url,
-          run: (work) => work(),
-        },
+    );
+  });
+  function requestRoute(route: string, pathname: string, now = NOW, headers: HeadersInit = {}) {
+    const request = new Request(`https://app.test${pathname}`, { headers });
+    const context = requestContextFor({
+      request,
+      tables: { ...tables, waitUntil },
+      runtime: cache,
+      waitUntil,
+      startedAt: now,
+      clock: now,
+    });
+    return context.run(async () => {
+      const response = await serveRouteHandler(
+        { ...tables, cache, waitUntil, request, initURL: request.url, run: context.run },
         getStore(),
         { route, pathname, url: pathname },
       );
-      const body: unknown = await answer.json();
-      await Promise.all(pending);
-      return body;
+      return withWritesLanded(response, context.writes);
     });
+  }
+  async function read(route: string, pathname: string, now = NOW, headers: HeadersInit = {}) {
+    const answer = await requestRoute(route, pathname, now, headers);
+    const body: unknown = await answer.json();
+    await Promise.all(pending);
+    return body;
   }
   async function publish(urlPath: string) {
     const context = requestContextFor({
@@ -128,21 +129,105 @@ function deployment() {
     await withClock(NOW, () => withRequestContext(context, () => platformRevalidate({ urlPath })));
     return context.invalidated;
   }
-  return { read, publish, authority };
+  return { read, requestRoute, publish, authority, cache, pending };
 }
 
 describe('static GET Route Handler generations', () => {
+  beforeAll(installManifest);
+
+  afterEach(() => {
+    vi.mocked(invokeNodeHandler).mockReset();
+  });
+
   it('keeps unlisted members under their own URLs beyond the Next.js response cache', async () => {
     const { read, authority } = deployment();
     const first = await read(DAILY, '/daily/next');
     expect(first).toStrictEqual({ path: '/daily/next', count: 1 });
-    expect(await read(DAILY, '/daily/other', NOW + 1000)).toStrictEqual({
+    await expect(read(DAILY, '/daily/other', NOW + 1000)).resolves.toStrictEqual({
       path: '/daily/other',
       count: 2,
     });
-    expect(await read(DAILY, '/daily/next', NOW + 30_000)).toStrictEqual(first);
+    await expect(read(DAILY, '/daily/next', NOW + 30_000)).resolves.toStrictEqual(first);
     expect(authority.commits).toHaveLength(2);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers the first GET before a regional lease or tag pull and publishes exactly those bytes', async () => {
+    const { requestRoute, cache, pending, authority, read } = deployment();
+    const gate = Promise.withResolvers<true>();
+    const start = cache.host.startAttempt.bind(cache.host);
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementation(async (input) => {
+      await gate.promise;
+      return start(input);
+    });
+    vi.spyOn(cache.host, 'tagsDelta').mockImplementation(async () => {
+      await gate.promise;
+      return { revision: 18, floor: 0, truncated: false, tags: [] };
+    });
+    let body: unknown;
+    let ended = false;
+    async function consume(): Promise<void> {
+      const response = await requestRoute(DAILY, '/daily/new');
+      const reader = response.body?.getReader();
+      if (reader === undefined) throw new Error('expected a body');
+      const first = await reader.read();
+      body = JSON.parse(new TextDecoder().decode(first.value));
+      ended = (await reader.read()).done;
+    }
+    const answer = consume();
+    try {
+      await vi.waitFor(() => {
+        expect(body).toStrictEqual({ path: '/daily/new', count: 1 });
+      });
+      expect(ended).toBe(false);
+      expect(authority.commits).toHaveLength(0);
+    } finally {
+      gate.resolve(true);
+      await answer;
+      await Promise.all(pending);
+    }
+    expect(ended).toBe(true);
+    expect(lease.mock.calls).toMatchObject([[{ reason: 'miss', replaces: null }]]);
+    // The pull finished after the render, so the render cannot claim its revision.
+    expect(authority.commits).toMatchObject([{ observedTagRevision: 0 }]);
+    await expect(read(DAILY, '/daily/new', NOW + 30_000)).resolves.toStrictEqual(body);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a static GET for the first visit and does not keep a response marked private', async () => {
+    const { read, authority } = deployment();
+    const invoke = vi.mocked(invokeNodeHandler);
+    invoke.mockResolvedValueOnce(
+      new Response('not stored', { headers: { 'cache-control': 'private, no-store' } }),
+    );
+    await read(DAILY, '/daily/private', NOW, { cookie: 'theme=light' });
+    const [attempt, own] = invoke.mock.calls;
+    expect(attempt?.[0].request.headers.has('cookie')).toBe(false);
+    expect(own?.[0].request.headers.get('cookie')).toBe('theme=light');
+    expect(authority.commits).toHaveLength(0);
+    expect(authority.calls).not.toContain('POST /attempts');
+  });
+
+  it('does not replace an entry that the host says is already fresh', async () => {
+    const { read, cache, authority } = deployment();
+    const start = cache.host.startAttempt.bind(cache.host);
+    vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
+      const lease = await start(input);
+      return {
+        ...lease,
+        current: {
+          generationId: 'earlier-publish',
+          seq: 1,
+          policy: policyFromCacheControl({ revalidate: 3600 }),
+          cacheTimestamp: NOW,
+          condemned: null,
+          status: 200,
+        },
+      };
+    });
+    await read(DAILY, '/daily/new');
+    expect(authority.commits).toHaveLength(0);
+    expect(authority.failures).toMatchObject([{ outcome: 'skipped' }]);
   });
 
   it('renders bypassed and dynamic requests without consulting the cache', async () => {
@@ -163,7 +248,7 @@ describe('static GET Route Handler generations', () => {
     expect(authority.invalidations).toStrictEqual([]);
     expect([...receipt.tags]).toStrictEqual([`_N_T_${path}`]);
     expect(receipt.revision).toBe(1);
-    expect(await read(route, path, NOW + 1000)).toStrictEqual({ path, count: 1 });
+    await expect(read(route, path, NOW + 1000)).resolves.toStrictEqual({ path, count: 1 });
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 });

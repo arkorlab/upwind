@@ -18,6 +18,7 @@ import {
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
+import { firstRoute, type CompletedRender } from './first-route.ts';
 import { generationTags, generationTagValues } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
 import {
@@ -49,7 +50,7 @@ import {
   lettingGo,
   publishingKeyOf,
 } from './publishing.ts';
-import type { CacheRuntime } from './runtime.ts';
+import type { CacheRuntime, Publishing } from './runtime.ts';
 import {
   generationHeadersFor,
   PAGES_FALLBACK_PRIVACY,
@@ -434,18 +435,11 @@ export const TAG_SYNC_DEADLINE_MS = 10_000;
 async function publish(
   input: RegenerationInput,
   lease: Leased,
-  rendered: {
-    readonly render: CapturedRender;
-    readonly observedTagRevision: number;
-    readonly held: HeldTags;
-    readonly began: number;
-  },
+  rendered: CompletedRender,
   stopHeartbeat: () => void,
 ): Promise<PublishOutcome> {
   const { runtime, target } = input;
-  const { render, observedTagRevision, held, began } = rendered;
-  // Called as the render is made, ahead of everything its publish waits for.
-  const at = nowMs();
+  const { render, observedTagRevision, held, began, at } = rendered;
   let published: DecodedGenerationPack | undefined;
   try {
     // Ahead of the uploads: a render the contract will not take is one whose outputs are not
@@ -518,6 +512,28 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   if (atOnce !== undefined) {
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
   }
+  if (
+    kept === undefined &&
+    target.reason === 'miss' &&
+    target.replaces === null &&
+    target.descriptor.kind === 'app-route'
+  ) {
+    return firstRoute(
+      input,
+      (held) => renderStatic(input, crypto.randomUUID(), held),
+      (first) => withLease(input, entryId, kept, first),
+    );
+  }
+  return withLease(input, entryId, kept);
+}
+
+async function withLease(
+  input: RegenerationInput,
+  entryId: string | undefined,
+  kept: Publishing | undefined,
+  first?: CompletedRender,
+): Promise<RegenerationOutcome> {
+  const { runtime, target } = input;
   // The view of the tags the render will judge its data-cache reads against, brought up to date
   // whatever the hold says: the revision it stands at is what the commit claims the render knew,
   // and a claim older than the render is one the host refuses the generation for. Pulled beside
@@ -528,7 +544,9 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   // since. Handed to the runtime as well, whatever the lease says: a pull cut off with its request
   // would be the one every later sync of this isolate joins for a hold (`TagState.sync`).
   const askedAt = nowMs();
-  const synced = runtime.tags.sync(runtime.host, askedAt, { force: true });
+  // A first GET already rendered against an earlier view. Only later requests benefit from
+  // its pull, and its publication can claim no part of it.
+  const synced = runtime.tags.sync(runtime.host, askedAt, { force: first === undefined });
   input.waitUntil(synced);
   let lease: AttemptOutcome;
   try {
@@ -577,6 +595,10 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   runtime.publishing.delete(key);
   const began = performance.now();
   const stopHeartbeat = heartbeat(input, lease);
+  if (first !== undefined) {
+    const published = publish(input, lease, first, stopHeartbeat);
+    return { kind: 'accepted', render: first.render, published };
+  }
   // What the render's reads were judged against, of each tag they were judged under (`HeldTags`).
   const held = new HeldTags();
   // The view the render's reads are judged against: its revision, and the marks it had let go of.
@@ -623,7 +645,7 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   const publishing = publish(
     input,
     lease,
-    { render: captured, observedTagRevision: observed.tagRevision, held, began },
+    { render: captured, observedTagRevision: observed.tagRevision, held, began, at: nowMs() },
     stopHeartbeat,
   );
   // Kept to answer for the entry only where its own pull answered. One that did not was rendered

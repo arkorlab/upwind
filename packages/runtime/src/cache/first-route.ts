@@ -1,0 +1,69 @@
+import { nowMs } from './clock.ts';
+import { HeldTags } from './held-tags.ts';
+import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
+import type { StaticRender } from './static-pages.ts';
+
+const SERVER_ERROR = 500;
+
+export interface CompletedRender {
+  readonly render: StaticRender;
+  readonly observedTagRevision: number;
+  readonly held: HeldTags;
+  readonly began: number;
+  readonly at: number;
+}
+
+type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
+
+async function publishFirst(start: Start, first: CompletedRender): Promise<PublishOutcome> {
+  try {
+    // A call begun while constructing the response still competes with its first bytes in
+    // workerd. Give the runtime a turn to send them. The end still waits for this first publish.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const outcome = await start(first);
+    if (outcome.kind === 'accepted') return await outcome.published;
+    if (outcome.kind === 'refused' || outcome.kind === 'failed') return outcome;
+    return { kind: 'refused', reason: outcome.kind };
+  } catch (error) {
+    return { kind: 'failed', error: String(error) };
+  }
+}
+
+/**
+ * An unbuilt static GET with no record used to render for every request. Keep its first byte
+ * independent of the regional lease and tag pull. Only a synthetic static render may be published,
+ * under the lease, fencing and supersession checks of any other miss. A tag pull after the render
+ * cannot vouch for its reads, so keep its actual starting revision and never lend its bytes to
+ * other requests before the host accepts them.
+ */
+export async function firstRoute(
+  input: RegenerationInput,
+  capture: (held: HeldTags) => Promise<StaticRender | undefined>,
+  start: Start,
+): Promise<RegenerationOutcome> {
+  const held = new HeldTags();
+  const began = performance.now();
+  const observedTagRevision = input.runtime.tags.revision;
+  let render: StaticRender | undefined;
+  try {
+    render = await capture(held);
+  } catch (error) {
+    return { kind: 'failed', render: undefined, error: String(error) };
+  } finally {
+    held.close();
+  }
+  if (render === undefined) return { kind: 'skipped', render };
+  if (render.status >= SERVER_ERROR) {
+    return {
+      kind: 'failed',
+      render,
+      renderFailed: true,
+      error: `GET returned ${String(render.status)}`,
+    };
+  }
+  const published = publishFirst(start, { render, observedTagRevision, held, began, at: nowMs() });
+  input.waitUntil(published);
+  return { kind: 'accepted', render, published };
+}

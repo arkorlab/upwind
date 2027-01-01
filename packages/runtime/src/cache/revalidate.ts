@@ -240,6 +240,19 @@ async function alreadyGenerated(
   return found.kind === 'generation';
 }
 
+function manualEntry(
+  store: Store,
+  pathname: string,
+  onlyGenerated: boolean,
+): RouteEntryDescriptor | undefined {
+  const descriptor = routeOf(store, pathname);
+  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
+  if (descriptor === undefined && !onlyGenerated) {
+    throw new Error(`revalidate: no page answers ${pathname}`);
+  }
+  return descriptor;
+}
+
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
   const context = requestContext();
   if (context?.runtime === undefined) {
@@ -250,10 +263,8 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const asked = publicPath(store.manifest.config.basePath, input.urlPath);
   const pathname = requestedPath(store, asked);
   const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
-  const descriptor = routeOf(store, pathname);
-  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
-  if (descriptor === undefined && onlyGenerated) return;
-  if (descriptor === undefined) throw new Error(`revalidate: no page answers ${pathname}`);
+  const descriptor = manualEntry(store, pathname, onlyGenerated);
+  if (descriptor === undefined) return;
   const shell = findShell(store, descriptor.route, pathname);
   if (onlyGenerated && !(await alreadyGenerated(runtime, context.waitUntil, descriptor, shell))) {
     return;
