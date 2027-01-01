@@ -80,7 +80,7 @@ export default function Terms() {
 
 - **トレースされたファイルだけが同梱されます。** Next.js が静的に特定できないパスはトレースされません。`outputFileTracingIncludes` を `next.config` に指定して追加してください。
 - **コードファイルはデータとして同梱されません**（`.js`、`.ts`、`.mjs`、`.wasm`、`.node`、`.map` など）。`next build` が生成したファイルも同様です。
-- :badge[次のリリース]{tone="next"} **パッケージが読むファイルは、パッケージと一緒に同梱されます。** WebAssembly も含みます。[npm パッケージ](/docs/develop/npm-packages#files-a-package-reads)をご覧ください。0.10.0 では、パッケージが `node:fs` で読み込むデータファイルは同梱されません。
+- **パッケージが読むファイルは、パッケージと一緒に同梱されます。** WebAssembly も含みます。[npm パッケージ](/docs/develop/npm-packages#files-a-package-reads)をご覧ください。0.10.0 では、パッケージが `node:fs` で読み込むデータファイルは同梱されません。
 - **モジュール名とファイル名が衝突する場合**、ビルドは次のエラーで失敗します。`@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`
 
 ### Function に同梱する型宣言
@@ -166,7 +166,7 @@ Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers �
 - **代わりに、Workers で動くものを使う。** `bcrypt`、`argon2`、`better-sqlite3`、`sharp` などの代わりは、[npm パッケージ](/docs/develop/npm-packages#native-addons)にまとめています。
 - **Node.js 向けにビルドする。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。アドオンは、サーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 
-:badge[次のリリース]{tone="next"} アドオンがないと動かないルートがあると、`upwind build` は止まり、パッケージ、ルート、代わりに使うものを示します。`ws`、`msgpackr` のように、アドオンの代わりになる JavaScript を持つパッケージは、そのまま動きます。
+アドオンがないと動かないルートがあると、`upwind build` は止まり、パッケージ、ルート、代わりに使うものを示します。`ws`、`msgpackr` のように、アドオンの代わりになる JavaScript を持つパッケージは、そのまま動きます。
 
 0.10.0 では、このようなアプリのビルドは失敗するか、できあがったものを `upwind deploy` と `upwind preview` が拒否します。`upwind deploy` のメッセージは `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`、`upwind preview` のメッセージは `app requires a native Node Container, which this local stack does not run` です。`sharp` は検出されず、`sharp` をインポートするルートは 500 を返し、ログに `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。[`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
 
@@ -222,16 +222,16 @@ class handler(BaseHTTPRequestHandler):
 
 ## ビルド時の検査
 
-`next build` の後、アダプターは各 Function をバンドルし、アップロードの前に検査します。Function が動かなくなる原因を見つけると、理由を示して**ビルドを止めます**。:badge[次のリリース]{tone="next"} 動かないのがパッケージの一部だけなら、ビルドを続けて、そのことを知らせます。
+`next build` の後、アダプターは各 Function をバンドルし、アップロードの前に検査します。Function が動かなくなる原因を見つけると、理由を示して**ビルドを止めます**。動かないのがパッケージの一部だけなら、ビルドを続けて、そのことを知らせます。
 
-| Function で見つかったもの                                                                | 0.10.0                                           | :badge[次のリリース]{tone="next"} |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------- |
-| [64 MiB を超えるサイズ](#size-limit)                                                     | 止まる                                           | 止まる                            |
-| [モジュールローダーフック](#vm-and-loader-hooks)                                         | 止まる                                           | 止まる                            |
-| ルートに欠かせない[ネイティブアドオン](#native-nodejs-addons)                            | 止まるか、`upwind deploy` が拒否するものができる | 止まり、代わりに使うものを示す    |
-| パッケージの中の [`node:vm`](#vm-and-loader-hooks)                                       | 止まる                                           | 続けて、パッケージ名を示す        |
-| パッケージがインポートする、[動作を確認できていない組み込みモジュール](#unknown-imports) | 止まる                                           | 続けて、パッケージ名を示す        |
-| [実行時に決まる名前で読み込むモジュール](#loads-the-bundler-could-not-follow)            | 止まる                                           | 続けて、パッケージ名を示す        |
+| Function で見つかったもの                                                                | 0.10.0                                           | 0.11.0                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------ |
+| [64 MiB を超えるサイズ](#size-limit)                                                     | 止まる                                           | 止まる                         |
+| [モジュールローダーフック](#vm-and-loader-hooks)                                         | 止まる                                           | 止まる                         |
+| ルートに欠かせない[ネイティブアドオン](#native-nodejs-addons)                            | 止まるか、`upwind deploy` が拒否するものができる | 止まり、代わりに使うものを示す |
+| パッケージの中の [`node:vm`](#vm-and-loader-hooks)                                       | 止まる                                           | 続けて、パッケージ名を示す     |
+| パッケージがインポートする、[動作を確認できていない組み込みモジュール](#unknown-imports) | 止まる                                           | 続けて、パッケージ名を示す     |
+| [実行時に決まる名前で読み込むモジュール](#loads-the-bundler-could-not-follow)            | 止まる                                           | 続けて、パッケージ名を示す     |
 
 止まったビルドは、理由を表示します。
 
@@ -240,7 +240,7 @@ class handler(BaseHTTPRequestHandler):
   - a module-loader hook survived bundling (/require\(["'`](?:require|import)-in-the-middle/u)
 ```
 
-:badge[次のリリース]{tone="next"} 続けたビルドは、Workers で動かない部分を示します。そうした部分のあるパッケージの多くは、その部分がなくても動きます。たとえば `jsdom` は、ページ内のスクリプトを実行しなければ動きます。
+続けたビルドは、Workers で動かない部分を示します。そうした部分のあるパッケージの多くは、その部分がなくても動きます。たとえば `jsdom` は、ページ内のスクリプトを実行しなければ動きます。
 
 ```text nocopy
 @stayingupwind/adapter: Workers cannot run these parts of the packages this application uses. A route that needs one fails there, and nothing else does:
@@ -253,12 +253,12 @@ class handler(BaseHTTPRequestHandler):
 
 ### サイズ上限
 
-| 対象                      | 上限                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"} |
-| 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃                                                          |
+| 対象                      | 上限                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します |
+| 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃                        |
 
-分割しても上限に収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[次のリリース]{tone="next"}。0.10.0 までのように分割しない場合は、サイズの大きい順に 5 つのモジュールが表示されます。
+分割しても上限に収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split)。0.10.0 までのように分割しない場合は、サイズの大きい順に 5 つのモジュールが表示されます。
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …
@@ -274,13 +274,13 @@ class handler(BaseHTTPRequestHandler):
 - **追加の Node.js 組み込みモジュール**。`cluster`、`dns/promises`、`domain`、`path/win32`、`stream/consumers`、`v8`。0.9.0 までは、これらが残るとビルドに失敗します。`redis` 5.9 以降、`superagent`、`formidable`、`rate-limiter-flexible`、`prom-client` など、これらをインポートするパッケージも使えません。
 - **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
 
-0.10.0 では、それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。:badge[次のリリース]{tone="next"} ビルドを続けて、一覧にない組み込みモジュールをインポートするパッケージの名前を示します。止まるのは、Function が起動できない場合だけです。インストールされていないパッケージや、Workers にまったくない `node:ffi`、`node:quic`、`node:sea`、`node:test/reporters`、`node:vfs` を起動時にインポートすると止まります。
+0.10.0 では、それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。0.11.0 では、ビルドを続けて、一覧にない組み込みモジュールをインポートするパッケージの名前を示します。止まるのは、Function が起動できない場合だけです。インストールされていないパッケージや、Workers にまったくない `node:ffi`、`node:quic`、`node:sea`、`node:test/reporters`、`node:vfs` を起動時にインポートすると止まります。
 
 `process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
 
 ### `vm` とローダーフック
 
-- **`node:vm`** は、Workers では呼び出すと例外を投げます。0.10.0 では、これを使うパッケージ（`require("vm")`、`runInNewContext`）があると、ビルドは `a use of node:vm survived bundling` で失敗します。:badge[次のリリース]{tone="next"} ビルドを続けて、パッケージ名を示します。
+- **`node:vm`** は、Workers では呼び出すと例外を投げます。0.10.0 では、これを使うパッケージ（`require("vm")`、`runInNewContext`）があると、ビルドは `a use of node:vm survived bundling` で失敗します。0.11.0 では、ビルドを続けて、パッケージ名を示します。
 - **モジュールローダーフック**（`require-in-the-middle`、`import-in-the-middle`）があると、ビルドは `a module-loader hook survived bundling` で失敗します。Function が起動できないためです。
 
 対象はコードだけです。本文や例の中でこれらの名前に言及するページはビルドできます。
@@ -291,7 +291,7 @@ class handler(BaseHTTPRequestHandler):
 
 Function に入るのは、バンドラーが見つけたモジュールだけです。`require()` や `import()` に渡す名前が実行時に決まる場合、読み込むモジュールが Function にありません。
 
-- :badge[次のリリース]{tone="next"} **追跡できる読み込みが増えました。** 決まったパスに名前を組み込む形（``require(`./locale/${name}.js`)``）、パッケージが変数に入れておく名前、`createRequire` で作ったローダーを追跡します。それでも残る場合はビルドを続けて、パッケージ名を示します。
+- 0.11.0 では、**追跡できる読み込みが増えました。** 決まったパスに名前を組み込む形（``require(`./locale/${name}.js`)``）、パッケージが変数に入れておく名前、`createRequire` で作ったローダーを追跡します。それでも残る場合はビルドを続けて、パッケージ名を示します。
 - **0.10.0 では**、`a load the bundler could not follow: <file>:<line>: <code>` でビルドに失敗します。
 - **`try`／`catch` の中にある場合**は、記録だけしてビルドを続けます。任意の依存関係を読み込むときの書き方で、モジュールが存在しない場合の処理がすでにあるためです。
 
@@ -304,7 +304,7 @@ try {
 
 ### 確認先
 
-`.arkor/dependencies.json` には各 Function の非圧縮と gzip 圧縮後のサイズ、同梱されたパッケージとファイルごとのバイト数、`externals`、`dynamicRequires`、`guardedRequires` が記録されます。:badge[次のリリース]{tone="next"} `warnings` には、Workers で動かない部分が、パッケージごとにファイル名と行番号つきで入ります。レビューしやすく差分も追いやすい形式なので、依存関係による Function のサイズ増加をプルリクエストで確認できます。
+`.arkor/dependencies.json` には各 Function の非圧縮と gzip 圧縮後のサイズ、同梱されたパッケージとファイルごとのバイト数、`externals`、`dynamicRequires`、`guardedRequires` が記録されます。`warnings` には、Workers で動かない部分が、パッケージごとにファイル名と行番号つきで入ります。レビューしやすく差分も追いやすい形式なので、依存関係による Function のサイズ増加をプルリクエストで確認できます。
 
 ## バンドラー
 
@@ -314,7 +314,7 @@ try {
 | `upwind build`         | Turbopack                                                                             |
 | `next build --webpack` | Webpack。静的エクスポートと、Workers 上の Node.js ランタイムでの SSR と PPR（実験的） |
 
-`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` はこのフラグを転送します。[webpack](/docs/get-started/existing-app#webpack) をご覧ください。
+`upwind build --webpack` と `upwind deploy --webpack` は、フラグを `next build` に渡します。[webpack](/docs/get-started/existing-app#webpack) をご覧ください。
 
 ## Next.js と Node.js のバージョン
 

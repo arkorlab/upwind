@@ -38,9 +38,13 @@ Upwind を設定した Next.js アプリを新しく作成し、動作を確認�
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.10.0 dev
-     - Local:     http://127.0.0.1:3000
-     - Internal:  http://127.0.0.1:3000/__upwind
+     upwind dev 0.11.0
+
+     Local   http://127.0.0.1:3000
+     Status  http://127.0.0.1:3000/__upwind
+
+     Same Next.js server as `next dev`.
+     Upwind adds local storage in .upwind/. Nothing gets deployed.
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
@@ -142,8 +146,8 @@ my-app
 └── README.md
 ```
 
-- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.10.0 では `next` は `^16.5.3` です。
-- `upwind` と `@stayingupwind/adapter` は `create-upwind` と同じバージョン（`^0.10.0`）の開発依存関係です。プロジェクトの作成と実行を同じリリースで始められます。
+- `next`、`react`、`react-dom` はアプリの依存関係です。`create-upwind` のリリース時のバージョンを起点に `^` で範囲を指定します。たとえば 0.11.0 では `next` は `^16.5.3` です。
+- `upwind` と `@stayingupwind/adapter` は、`create-upwind` と同じバージョン（`0.11.0`）に固定した開発依存関係です。
 - ESLint、`src/` ディレクトリー、コンポーネントライブラリーは含まれません。
 - Cloudflare へのデプロイでは自分でサーバーを用意する必要がないため、`start` スクリプトは意図的に省いています。[start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)
 

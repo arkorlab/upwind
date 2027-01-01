@@ -167,21 +167,21 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.10.0",
+    "@stayingupwind/adapter": "0.11.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.10.0"
+    "upwind": "0.11.0"
   }
 }
 ```
 
-Through 0.10.0, both packages use the same version range. For example, `create-upwind` 0.9.0 writes `^0.9.0` for `upwind` and `@stayingupwind/adapter`, which allows later 0.9.x releases. Check that they resolve to the same version and commit the lockfile. If the generator cannot read its own version, it writes `latest` for both.
+Starting in 0.11.0, `create-upwind` pins `upwind` and `@stayingupwind/adapter` to its exact version, as `upwind migrate` does. Update both packages together and commit the lockfile. If the generator cannot read its own version, it writes `latest` for both.
 
-:badge[Next release]{tone="next"} As with `upwind migrate`, the generator pins both packages to its exact version. Update them together.
+Through 0.10.0, the generator used a range such as `^0.10.0`. If your project still uses ranges, check that both packages resolve to the same version.
 
 :badge[Next release]{tone="next"} The template also adds `phinbel` (`^0.1.1`) to `devDependencies`. Phinbel requires Node.js 24.10 or later.
 

@@ -5,6 +5,7 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
@@ -65,6 +66,7 @@ import {
   MisroutedError,
 } from './upstream.ts';
 
+const TAG_CONDITIONS = ['if-match', 'if-none-match', 'if-range'];
 const ASSET_CLASS = 'immutable-asset-candidate';
 const STATIC_FILE_CLASS = 'static-file';
 const REWRITTEN_PATH_HEADER = 'x-nextjs-rewritten-path';
@@ -382,26 +384,31 @@ function afterMiddleware(client: Request, middleware: MiddlewareContinue): Reque
  * past the edge, and that is enforced by stripping the prefixes there.
  */
 function markMiddlewareDone(
-  request: Request,
+  { headers }: Request,
   client: Request,
   middleware: NonNullable<PassthroughInput['middleware']>,
 ): void {
-  request.headers.set(MIDDLEWARE_DONE_HEADER, '1');
+  headers.set(MIDDLEWARE_DONE_HEADER, '1');
+  // A rewrite can still land on a file. Its preconditions must use the tag we will lay on
+  // the answer, already on the request through withAnswered. A client's own ETag does not count.
+  if (middleware.responseHeaders.has('etag') && TAG_CONDITIONS.some((name) => headers.has(name))) {
+    headers.set(MIDDLEWARE_ETAG_HEADER, '1');
+  }
   // The header rules of `next.config`, judged on the request as the client sent it, which the edge
   // lays on the answer itself where the runtime says it left them off (`HEADER_RULES_LEFT_HEADER`).
   if (middleware.judgedRules !== undefined) {
-    request.headers.set(HEADER_RULES_JUDGED_HEADER, '1');
+    headers.set(HEADER_RULES_JUDGED_HEADER, '1');
   }
   // The status the middleware gave its rewrite, which the runtime answers the route under as one it
   // ran the middleware for itself.
   if (middleware.rewriteStatus !== undefined) {
-    request.headers.set(MIDDLEWARE_REWRITE_STATUS_HEADER, String(middleware.rewriteStatus));
+    headers.set(MIDDLEWARE_REWRITE_STATUS_HEADER, String(middleware.rewriteStatus));
   }
   if (middleware.rewritten) {
-    request.headers.set(ORIGINAL_URL_HEADER, client.url);
+    headers.set(ORIGINAL_URL_HEADER, client.url);
   }
   if (middleware.setCookie !== undefined) {
-    request.headers.set(MIDDLEWARE_SET_COOKIE_HEADER, middleware.setCookie);
+    headers.set(MIDDLEWARE_SET_COOKIE_HEADER, middleware.setCookie);
   }
 }
 

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
+import { highlight } from '@code-hike/lighter';
 import { standInFor } from '@stayingupwind/core/embedded-wasm';
 import { fromHex } from '@stayingupwind/core/util';
 import type { Miniflare } from 'miniflare';
@@ -392,6 +393,7 @@ export async function run(value) {
 `,
 };
 const SHIKI = '@shikijs/engine-oniguruma';
+const LIGHTER = fileURLToPath(import.meta.resolve('@code-hike/lighter'));
 
 /** The name Turbopack links a package under for the runtime to import, and a subpath of it. */
 function linkedName(specifier: string): string {
@@ -472,6 +474,15 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
       '.next/server/app/bundled/route.js',
       routeSource((id) => `import('${id}')`),
     );
+    // Next.js bundles the Node entry, which decodes Oniguruma up front and instantiates it
+    // on the first highlight. A rejected instantiation also fails the enclosing cache fill.
+    const highlightRoute = await written(
+      '.next/server/app/highlight/route.js',
+      `exports.answer = async () => {
+        const { highlight } = await import(${JSON.stringify(LIGHTER)});
+        return (await highlight('const answer = 42;', 'js', 'github-dark')).lines;
+      };`,
+    );
     const linked = await written(
       '.next/server/chunks/linked.js',
       [
@@ -498,6 +509,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
         patch: { projectDir: root, distDir, chunks: [], instrumentation: undefined, wasm: [] },
         entries: [
           { id: '/bundled', filePath: bundled },
+          { id: '/highlight', filePath: highlightRoute },
           { id: '/linked', filePath: linked },
         ],
         edgeEntries: [edgeEntry],
@@ -526,13 +538,33 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     await expect(response?.text()).resolves.toBe('[5,14,21,35,49,77,91]');
   });
 
-  it('carries each module once, compiled, and none of it in its code', () => {
+  it('highlights with Code Hike in workerd on first use and again', async () => {
+    const { lines } = await highlight('const answer = 42;', 'js', 'github-dark');
+    for (let request = 0; request < 2; request += 1) {
+      const response = await runtime?.dispatchFetch('https://app.test/highlight');
+
+      expect(response?.status).toBe(200);
+      await expect(response?.json()).resolves.toStrictEqual(lines);
+    }
+  });
+
+  it('carries each module once, compiled, and none of it in its code', async () => {
     const compiled = code.wasm.map(({ module }) => module.name);
     const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
     const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
 
-    // shiki's, the one that runs as it is instantiated, and the one the others have between them.
-    expect(compiled).toHaveLength(3);
+    const oniguruma = await readFile(
+      new URL(import.meta.resolve('@code-hike/lighter/dist/onig.wasm')),
+    );
+    // Only the bundled route adds Code Hike. Its raw bytes and shiki's gzipped engine
+    // should share a compiled module whenever the two packages ship the same version.
+    const linked = new Set(code.linked?.trace.compiledWasmModules?.map(({ module }) => module));
+    const expected = new Set(linked);
+    expected.add(wasmModuleName(createHash('sha256').update(oniguruma).digest('hex')));
+
+    expect(linked.size).toBe(3);
+    expect(compiled).toHaveLength(expected.size);
+    expect(new Set(compiled)).toStrictEqual(expected);
     expect(compiled).toContain(wasmModuleName(SCALE_SHA));
     expect(bundles).toHaveLength(3);
     expect(sources).not.toContain(BASE64);
@@ -550,7 +582,9 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
     const packages = [shiki, ...own.toSorted((left, right) => left.localeCompare(right))];
 
     expect(recorded).toStrictEqual([
-      packages,
+      [path.relative(root, LIGHTER), ...packages].toSorted((left, right) =>
+        left.localeCompare(right),
+      ),
       packages.map(() => '.next/server/edge/chunks/route.js'),
       packages,
     ]);

@@ -19,7 +19,7 @@ import {
 import { NEXT_DATA_HEADER, NULL_BODY_STATUSES, redirectAnswer } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
-import { defaultLocaleAt, type RoutingI18n } from './data-locale.ts';
+import { defaultLocaleAt, routingI18n, type RoutingI18n } from './data-locale.ts';
 import { markedDestinations } from './destination-hosts.ts';
 import { keepingParameters, keepingValues } from './destination-values.ts';
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
@@ -86,23 +86,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-export function routingI18n(i18n: NonNullable<Store['manifest']['config']['i18n']>): RoutingI18n {
-  const out: RoutingI18n = { defaultLocale: i18n.defaultLocale, locales: i18n.locales };
-  if (i18n.localeDetection === false) out.localeDetection = false;
-  if (i18n.domains !== undefined) {
-    out.domains = i18n.domains.map((domain) => {
-      const entry: NonNullable<RoutingI18n['domains']>[number] = {
-        defaultLocale: domain.defaultLocale,
-        domain: domain.domain,
-      };
-      if (domain.http === true) entry.http = true;
-      if (domain.locales !== undefined) entry.locales = domain.locales;
-      return entry;
-    });
-  }
-  return out;
-}
 
 function queryString(query: Record<string, string | string[]>): string {
   const params = new URLSearchParams();

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { InputOptions } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -102,6 +102,28 @@ describe('the module of a runtime', () => {
     };
     return module.default(argument);
   }
+
+  it('carries the edge header matcher only where Pages handlers need it', async () => {
+    const input = {
+      entry: fileURLToPath(import.meta.resolve('@stayingupwind/runtime/function')),
+      outFile,
+      moduleName: 'index.mjs',
+      kind: 'app',
+      name: 'app',
+      workflowSdk: false,
+      modules: { app: 'app.cjs', edge: 'edge.cjs' },
+      edge: false,
+      cacheHostModule: undefined,
+      distDir: dir,
+    };
+    await bundleRuntimeModule({ ...input, edgePagesHeaders: true });
+
+    await expect(readFile(outFile, 'utf8')).resolves.toContain('judgedHeaderRulesOf');
+
+    await bundleRuntimeModule({ ...input, edgePagesHeaders: false });
+
+    await expect(readFile(outFile, 'utf8')).resolves.not.toContain('judgedHeaderRulesOf');
+  }, 120_000);
 
   it('is made in one pass, with its variables renamed and its functions not', async () => {
     const code = await bundle(NAMED);

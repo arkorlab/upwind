@@ -4,7 +4,7 @@ import type { NodeHandler } from '../app-module.ts';
 import { render404 } from '../error-pages.ts';
 import { invokeNodeHandler, type Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
-import { type CapturedRender, renderCaptured } from './capture.ts';
+import { type CapturedRender, type CaptureMeta, renderCaptured } from './capture.ts';
 
 /**
  * A static render of an entry: the render a regeneration publishes (`regenerate.ts`), and the one a
@@ -94,6 +94,15 @@ function staticRequest(input: StaticRenderInput): Request {
   return new Request(url, { headers });
 }
 
+/** Record a Pages miss on this capture alone, leaving the actual error render unchanged. */
+function notFoundFor({ page }: CaptureMeta): typeof render404 {
+  if (page === undefined) return render404;
+  return (request, response, parsedUrl) => {
+    page.missing = true;
+    return render404(request, response, parsedUrl);
+  };
+}
+
 /**
  * Render the entry statically and keep what a cache would; nothing is answered. A Pages Router
  * render that ends in `notFound: true` asks for `render404` here as on a visitor's request, and
@@ -118,7 +127,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
         minimalMode: true,
         relativeProjectDir: '.',
         initURL: request.url,
-        render404,
+        render404: notFoundFor(meta),
         ...(input.routeParams !== undefined && { params: input.routeParams }),
         ...(query !== undefined && { query }),
         ...meta.requestMeta,

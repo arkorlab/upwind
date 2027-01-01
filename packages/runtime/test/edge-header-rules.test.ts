@@ -1,3 +1,6 @@
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
+
 import type { Route } from '@stayingupwind/core/bundle';
 import {
   FUNCTION_HEADER,
@@ -6,6 +9,7 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   MISDIRECTED_STATUS,
   ORIGINAL_URL_HEADER,
@@ -48,7 +52,7 @@ const MIDDLEWARE = '/_middleware';
  * The router runs for real: a rule for the path asked for, one for the path the middleware rewrote
  * it to, one for a header the middleware set, and a redirect, all ahead of the middleware.
  */
-function deployment(placedIn?: string): Store {
+function deployment(placedIn?: string, kind = 'app-page'): Store {
   return {
     manifest: {
       buildId: 'build',
@@ -75,7 +79,7 @@ function deployment(placedIn?: string): Store {
       entrypoints: [
         {
           id: TARGET,
-          kind: 'app-page',
+          kind,
           pathname: TARGET,
           ...(placedIn !== undefined && { function: placedIn }),
         },
@@ -95,7 +99,7 @@ function deployment(placedIn?: string): Store {
 const page: NodeHandler = () => Promise.resolve();
 
 /** A deployment whose middleware lets every request through, counting the times it runs. */
-function passing(): { app: AppModule; runs: () => number } {
+function passing(handler: NodeHandler = page): { app: AppModule; runs: () => number } {
   let runs = 0;
   const middleware: WebHandler = () => {
     runs += 1;
@@ -105,11 +109,27 @@ function passing(): { app: AppModule; runs: () => number } {
     app: {
       entries: {
         [MIDDLEWARE]: () => ({ handler: middleware }),
-        [TARGET]: () => ({ handler: page }),
+        [TARGET]: () => ({ handler }),
       },
     },
     runs: () => runs,
   };
+}
+
+/** Exercise res.setHeader on a real Node response, without a listening socket. */
+function onNodeResponse(handler: NodeHandler): AppModule {
+  vi.mocked(invokeNodeHandler).mockImplementationOnce(async (input) => {
+    const req = new IncomingMessage(new Socket());
+    const res = new ServerResponse(req);
+    await input.handler(req, res, { requestMeta: input.requestMeta });
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(res.getHeaders())) {
+      const values = Array.isArray(value) ? value : [value];
+      for (const one of values) headers.append(name, String(one));
+    }
+    return new Response(null, { headers });
+  });
+  return passing(handler).app;
 }
 
 /**
@@ -166,6 +186,194 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     vi.clearAllMocks();
   });
 
+  it.each([
+    ['pages-api', 'ja'],
+    ['pages', 'ja'],
+    ['app-route', 'en'],
+  ])('honors the order of next.config and %s response headers', async (kind, expected) => {
+    const store = deployment(undefined, kind);
+    store.manifest.routing.beforeMiddleware.push({
+      sourceRegex: `^${TARGET}$`,
+      headers: {
+        'Content-Language': 'en',
+        'x-remove': 'rule',
+        'Content-Disposition': 'attachment; filename="products.csv"',
+      },
+    });
+    vi.mocked(getStore).mockReturnValue(store);
+    const app = onNodeResponse((_req, res) => {
+      res.setHeader('x-initial', res.getHeader('content-language') ?? 'none');
+      res.setHeader('Content-Language', 'ja');
+      res.setHeader('Content-Disposition', 'attachment; filename="products-ja.csv"');
+      res.removeHeader('x-remove');
+      return Promise.resolve();
+    });
+
+    const result = await handle(app, new Request(`https://app.test${TARGET}`));
+
+    expect(result.headers.get('x-initial')).toBe(kind === 'app-route' ? 'none' : 'en');
+    expect(result.headers.get('x-remove')).toBe(kind === 'app-route' ? 'rule' : null);
+    expect(result.headers.get('x-target')).toBe('rule');
+    expect(result.headers.get('content-language')).toBe(expected);
+    expect(result.headers.get('content-disposition')).toBe(
+      expected === 'ja'
+        ? 'attachment; filename="products-ja.csv"'
+        : 'attachment; filename="products.csv"',
+    );
+  });
+
+  it.each(['pages', 'pages-api'])(
+    'keeps the configured type and honors a removal after an edge rewrite to %s',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        headers: {
+          'Content-Type': 'application/xhtml+xml',
+          'Cache-Control': 'public, max-age=120',
+          'X-Paper': 'shop',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('x-initial', res.getHeader('x-paper') ?? 'none');
+        res.removeHeader('x-paper');
+        // Next.js supplies these defaults only if the router and the page both left them unset.
+        if (res.getHeader('Content-Type') === undefined)
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (res.getHeader('Cache-Control') === undefined)
+          res.setHeader('Cache-Control', 'private, no-store');
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+      expect(result.headers.get('x-initial')).toBe('shop');
+      expect(result.headers.has('x-paper')).toBe(false);
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toContain('x-paper');
+      expect(result.headers.get('content-type')).toBe('application/xhtml+xml');
+      expect(result.headers.get('cache-control')).toBe('public, max-age=120');
+      expect(result.headers.has('x-changed')).toBe(false);
+      expect(result.headers.has('x-target')).toBe(false);
+    },
+  );
+
+  it.each(['pages', 'pages-api'])(
+    'compares the %s response to the initial fields as Fetch transmits them',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        headers: {
+          'x-paper': ' \tshop \t',
+          'x-space': ' \u{A0}shop\u{A0} ',
+          'x-changed-paper': ' shop ',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        expect(res.getHeader('x-paper')).toBe(' \tshop \t');
+        res.setHeader('x-changed-paper', ' print ');
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+      expect(result.headers.get('x-paper')).toBe('shop');
+      expect(result.headers.get('x-space')).toBe('\u{A0}shop\u{A0}');
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)).toBe('x-changed-paper');
+    },
+  );
+
+  it.each(['pages', 'pages-api'])(
+    'omits only an invalid header name expanded from a nested path before rendering %s',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: '^/catalog/(.+)$',
+        headers: { 'x-item-$1': 'featured', 'x-section': '$1', 'x-paper': 'shop' },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('x-initial', res.getHeader('x-section') ?? 'none');
+        res.removeHeader('x-paper');
+        return Promise.resolve();
+      });
+      const request = fromTheEdge({
+        ...RAN_AND_JUDGED,
+        [ORIGINAL_URL_HEADER]: 'https://app.test/catalog/tea/oolong',
+      });
+      const result = await handle(app, request);
+
+      expect(result.status).toBe(200);
+      expect(result.headers.get('x-initial')).toBe('tea/oolong');
+      expect(result.headers.get('x-section')).toBe('tea/oolong');
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toStrictEqual([
+        'x-initial',
+        'x-paper',
+      ]);
+    },
+  );
+
+  it.each([
+    [
+      'pages',
+      'text/html; charset=utf-8',
+      'private, no-cache, no-store, max-age=0, must-revalidate',
+      false,
+    ],
+    ['pages', 'text/csv', 'public, max-age=60', true],
+    [
+      'pages-api',
+      'text/html; charset=utf-8',
+      'private, no-cache, no-store, max-age=0, must-revalidate',
+      true,
+    ],
+  ] as const)(
+    'distinguishes %s defaults from overrides of a rule only the edge can judge (%s)',
+    async (kind, type, caching, own) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        has: [{ type: 'header', key: 'x-presentation', value: 'print' }],
+        headers: {
+          'Content-Type': 'application/xhtml+xml',
+          'Cache-Control': 'public, max-age=120',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('content-type', type);
+        res.setHeader('cache-control', caching);
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+      const fields = result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',');
+
+      expect(fields?.includes('content-type')).toBe(own);
+      expect(fields?.includes('cache-control')).toBe(own);
+    },
+  );
+
+  it('keeps Pages fields over rules the edge will lay, preserving its routing and cookie markers', async () => {
+    const store = deployment(undefined, 'pages-api');
+    store.manifest.routing.onMatch = [{ sourceRegex: '^/.*$', headers: { 'x-later': 'rule' } }];
+    vi.mocked(getStore).mockReturnValue(store);
+    const app = onNodeResponse((_req, res) => {
+      res.setHeader('content-language', 'ja');
+      res.setHeader('set-cookie', 'shop=ja');
+      res.setHeader(HEADER_RULES_AFTER_HEADER, 'not-a-field');
+      res.setHeader(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER, '17');
+      return Promise.resolve();
+    });
+    const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+    expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toStrictEqual([
+      'x-later',
+      'content-language',
+    ]);
+    expect(result.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('0');
+    expect(result.headers.getSetCookie()).toStrictEqual(['shop=ja']);
+  });
+
   it('retains matching rule cookies in order, apart from ordinary header replacement', async () => {
     const store = deployment();
     const one = 'region=JP; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/';
@@ -215,6 +423,20 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('x-changed')).toBeNull();
     expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
     expect(runs()).toBe(0);
+  });
+
+  it('hands the middleware ETag to a page without the edge marker', async () => {
+    const { app } = passing();
+    const request = fromTheEdge({
+      ...RAN_AND_JUDGED,
+      [MIDDLEWARE_ETAG_HEADER]: '1',
+      etag: '"edition"',
+      'if-match': '"edition"',
+    });
+    await handle(app, request);
+    const headers = vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].request.headers;
+    expect(headers?.get('etag')).toBe('"edition"');
+    expect(headers?.has(MIDDLEWARE_ETAG_HEADER)).toBe(false);
   });
 
   it.each(['afterFiles', 'onMatch'] as const)(

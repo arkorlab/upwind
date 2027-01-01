@@ -15,7 +15,7 @@ the request's state. It follows the system's light or dark scheme.
 
 ## Run locally
 
-Install Node.js 24 or later, pnpm 12.18.0 and Go 1.24 or later. Run these commands in this directory.
+Install Node.js 24 or later, pnpm 12.30.1 and Go 1.24 or later. Run these commands in this directory.
 
 ```sh
 pnpm install --frozen-lockfile

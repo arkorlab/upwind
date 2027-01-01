@@ -33,7 +33,7 @@ import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
-import { bundleRouting } from './bundle-routing.ts';
+import { bundleRouting, needsEdgePagesHeaders } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
@@ -305,6 +305,7 @@ async function onBuildComplete(
     edgeInstrumentation,
     cacheHandlers,
     middleware: placement.app,
+    edgePagesHeaders: needsEdgePagesHeaders(ctx),
     hasGoProxy,
     pythonRoutes: python !== undefined,
     ...collected,

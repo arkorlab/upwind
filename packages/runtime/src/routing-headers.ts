@@ -1,16 +1,24 @@
+import type { ServerResponse } from 'node:http';
+
+import { judgedHeaderRulesOf } from '@stayingupwind/core/bundle';
+import { type HeaderRule, headerRulesFor } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
   layLinkAhead,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   unhandedCookies,
   unsentCookies,
 } from '@stayingupwind/core/paas';
+import { HOP_BY_HOP_HEADERS, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
+import type { NodeHandler } from './app-module.ts';
 import { initUrlOf } from './incoming.ts';
 import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
 import type { RoutedInput } from './serve.ts';
+import type { Store } from './store.ts';
 
 const SET_COOKIE = 'set-cookie';
 const LINK = 'link';
@@ -18,10 +26,150 @@ const CONNECTION = 'connection';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
 
+type Rules = Parameters<typeof headerRulesFor>[0];
+const beforeMiddleware = new WeakMap<Store, Rules>();
+const NO_HEADERS = /* @__PURE__ */ new Headers();
+
+/** The edge keeps the original request. A middleware may have replaced a header or cookie,
+ * so only the rules determined by the original URL can be read again inside a Function. */
+function byUrl(rule: HeaderRule): boolean {
+  return (
+    rule.phase === 'beforeMiddleware' &&
+    rule.has?.some(({ type }) => type === 'header' || type === 'cookie') !== true &&
+    rule.missing?.some(({ type }) => type === 'header' || type === 'cookie') !== true
+  );
+}
+
+/** A Pages handler needs to see the initial response before Next.js supplies any defaults. */
+function seedInitial(
+  response: ServerResponse,
+  store: Store,
+  initURL: string,
+): Record<string, string> | undefined {
+  let rules = beforeMiddleware.get(store);
+  if (rules === undefined) {
+    const original = judgedHeaderRulesOf(store.manifest);
+    rules = { ...original, headerRules: original.headerRules?.filter((rule) => byUrl(rule)) };
+    beforeMiddleware.set(store, rules);
+  }
+  if ((rules.headerRules?.length ?? 0) === 0) return undefined;
+  const { headers } = headerRulesFor(rules, new URL(initURL), NO_HEADERS);
+  for (const [name, value] of Object.entries(headers)) {
+    if (!pagesField(name)) continue;
+    try {
+      response.setHeader(name, value);
+      // Node exposes the original value to the handler. The bridge compares Fetch fields,
+      // which lose only HTTP whitespace at each end, even if the handler did nothing.
+      if (/^[\t ]|[\t ]$/u.test(value)) {
+        headers[name] = new Headers([[name, value]]).get(name) ?? value;
+      }
+    } catch {
+      // A path capture can put a slash in a field name. Omit just that field, as the
+      // edge does in setConfigured. It was never set, so it is not a removal either.
+      Reflect.deleteProperty(headers, name);
+    }
+  }
+  return headers;
+}
+
+/**
+ * Pages handlers write to the response the router started. The bridge and edge still own
+ * framing and protocol fields, and cookies and links have their own merge rules.
+ */
+function pagesField(name: string): boolean {
+  return (
+    name !== SET_COOKIE &&
+    name !== LINK &&
+    name !== 'content-length' &&
+    !name.startsWith(PLATFORM_HEADER_PREFIX) &&
+    !HOP_BY_HOP_HEADERS.includes(name)
+  );
+}
+
+/**
+ * Next.js runs Pages handlers on the response that already carries the router's headers. Laying
+ * them after the render discarded res.setHeader and res.removeHeader, and let Next.js supply
+ * defaults for Cache-Control and Content-Type even when the router had set them.
+ *
+ * A prerender can answer without calling the handler. Leave the headers for routing in that case.
+ */
+export class PagesHeaders {
+  readonly #headers: Headers;
+  readonly #store: Store;
+  readonly #initURL: string;
+  readonly #defaults: Readonly<Record<string, string>> | undefined;
+  initial: Record<string, string> | undefined;
+  applied: 'none' | 'some' | 'all' = 'none';
+
+  constructor(
+    headers: Headers,
+    store: Store,
+    initURL: string,
+    defaults?: Readonly<Record<string, string>>,
+  ) {
+    this.#headers = headers;
+    this.#store = store;
+    this.#initURL = initURL;
+    this.#defaults = defaults;
+  }
+
+  /** A conditional rule or middleware may have set a value only the edge knows. In its absence
+   * Next.js fills these two defaults (send-payload.ts). A Pages API sends its own values. */
+  overrides(name: string, value: string): boolean {
+    return (this.initial?.[name] ?? this.#defaults?.[name]) !== value;
+  }
+
+  wrap(handler: NodeHandler): NodeHandler {
+    return (request, response, context) => {
+      let all = true;
+      if (
+        (typeof __UPWIND_EDGE_PAGES_HEADERS__ === 'undefined' || __UPWIND_EDGE_PAGES_HEADERS__) &&
+        this.#headers.has(HEADER_RULES_AFTER_HEADER)
+      ) {
+        this.initial = seedInitial(response, this.#store, this.#initURL);
+      }
+      for (const [name, value] of this.#headers) {
+        if (pagesField(name)) response.setHeader(name, value);
+        else all = false;
+      }
+      this.applied = all ? 'all' : 'some';
+      return handler(request, response, context);
+    };
+  }
+}
+
+/**
+ * When the edge ran middleware it lays the rules it judged after the Function answers. Tell it
+ * which fields the Pages handler wrote after those rules, beside the later routing phases. Take
+ * the marker only from routing, never from the application response.
+ */
+function notePagesFields(
+  headers: Headers,
+  added: Headers,
+  own: Headers,
+  pages: PagesHeaders,
+): void {
+  const later = added.get(HEADER_RULES_AFTER_HEADER);
+  if (later === null) return;
+  const names = later === '' ? [] : [later];
+  for (const [name, value] of own) {
+    if (pagesField(name) && !added.has(name) && pages.overrides(name, value)) names.push(name);
+  }
+  const { initial } = pages;
+  if (initial !== undefined) {
+    // A removal is a final decision too. An unchanged field still takes the edge's middleware.
+    for (const name of Object.keys(initial)) {
+      if (pagesField(name) && !added.has(name) && !own.has(name)) names.push(name);
+    }
+  }
+  headers.set(HEADER_RULES_AFTER_HEADER, names.join(','));
+}
+
 /**
  * The headers routing decided a response carries — `next.config` header rules, what the
- * middleware set — added to a response the deployment made. Anything routing said wins over what
- * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
+ * middleware set — added to a response the deployment made. App Router responses take routing's
+ * headers, while a Pages Router handler can replace them with res.setHeader.
+ * Cookies accumulate (`layRoutingCookies`),
  * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
  * (`layLinkAhead`). Another origin's answer is laid the other way round
  * (`withRoutingHeadersOverProxied`).
@@ -32,19 +180,24 @@ const COUNT = /^[1-9]\d*$/u;
 export function withRoutingHeaders(
   response: Response,
   added: Headers | undefined,
-  handled?: Pick<RoutedInput, 'initURL' | 'request'>,
+  handled?: Pick<RoutedInput, 'initURL' | 'request' | 'pagesHeaders'>,
 ): Response {
   if (added === undefined) {
     return response;
   }
+  // With ordinary fields alone the Node response is already final. Keep its stream and headers.
+  const state = handled?.pagesHeaders;
+  if (state?.applied === 'all') return response;
+  const pages = state?.applied === 'some' ? state : undefined;
   return withHeadersChanged(response, (headers) => {
     for (const [name, value] of added) {
       if (name === LINK) {
         layLinkAhead(headers, value);
-      } else if (name !== SET_COOKIE) {
+      } else if (name !== SET_COOKIE && (pages === undefined || !pagesField(name))) {
         headers.set(name, value);
       }
     }
+    if (pages !== undefined) notePagesFields(headers, added, response.headers, pages);
     layCookiesOf(
       headers,
       added,

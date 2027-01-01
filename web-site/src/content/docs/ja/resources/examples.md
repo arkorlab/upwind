@@ -68,8 +68,8 @@ pnpm preview   # 別のターミナルで pnpm verify を実行
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.10.0",
-    "upwind": "^0.10.0"
+    "@stayingupwind/adapter": "^0.11.0",
+    "upwind": "^0.11.0"
   }
 }
 ```

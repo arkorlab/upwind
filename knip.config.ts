@@ -69,10 +69,7 @@ const config: KnipConfig = {
     'packages/deploy': {},
     // The Workers pool loads the dispatch handler and Durable Objects by this entrypoint.
     'packages/workflow': { entry: ['test/workers/main.ts'] },
-    'packages/cache': {
-      // The native file-safety regression creates a FIFO with the host's own utility.
-      ignoreBinaries: ['mkfifo'],
-    },
+    'packages/cache': {},
     'packages/edge': { ignoreDependencies: ['arkor'] },
     // A local stack's Workers are bundled by path (`bundleWorker`), so nothing imports them.
     'packages/local': { entry: ['src/workers/{agent,edge,outbound}.ts'] },
@@ -129,8 +126,7 @@ const config: KnipConfig = {
       // Local release-verification fixtures use the host's GnuPG installation.
       ignoreBinaries: ['gpg', 'gpgconf'],
     },
-    // The file-safety regression creates a FIFO with the host's own utility.
-    'tools/vocabulary': { ignoreBinaries: ['mkfifo'] },
+    'tools/vocabulary': {},
   },
   // Applications the matrix builds with a Next.js of their own, not code of this repository's — and
   // the site, which is an application too: its own project, its own lockfile, and its own install of

@@ -38,9 +38,13 @@ Create a new Next.js app wired to Upwind and check that it works.
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.10.0 dev
-     - Local:     http://127.0.0.1:3000
-     - Internal:  http://127.0.0.1:3000/__upwind
+     upwind dev 0.11.0
+
+     Local   http://127.0.0.1:3000
+     Status  http://127.0.0.1:3000/__upwind
+
+     Same Next.js server as `next dev`.
+     Upwind adds local storage in .upwind/. Nothing gets deployed.
 
      Applying modifyConfig from upwind
    ✓ Running next.config.ts took 30ms
@@ -142,8 +146,8 @@ my-app
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.3` for `next` in 0.10.0.
-- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.10.0`), so what scaffolds the project and what runs it start out as the same release.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.3` for `next` in 0.11.0.
+- `create-upwind` pins both dev dependencies, `upwind` and `@stayingupwind/adapter`, to its exact version (`0.11.0`).
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)
 

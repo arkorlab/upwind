@@ -80,7 +80,7 @@ export default function Terms() {
 
 - **Only traced files travel.** A path Next.js cannot see statically is not traced. Add it with `outputFileTracingIncludes` in `next.config`.
 - **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like), nor do files `next build` wrote.
-- :badge[Next release]{tone="next"} **The files a package reads travel with it,** its WebAssembly too: see [npm packages](/docs/develop/npm-packages#files-a-package-reads). Upwind 0.10.0 leaves out the data files a package reads with `node:fs`.
+- **The files a package reads travel with it,** its WebAssembly too: see [npm packages](/docs/develop/npm-packages#files-a-package-reads). Upwind 0.10.0 leaves out the data files a package reads with `node:fs`.
 - **A file that clashes with a module name** fails the build: `@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`.
 
 ### Type declarations a Function carries
@@ -166,7 +166,7 @@ A native package that only build tooling uses (a CSS compiler, an image optimize
 - **Use what runs on Workers in its place.** [npm packages](/docs/develop/npm-packages#native-addons) has one for `bcrypt`, `argon2`, `better-sqlite3`, `sharp` and others.
 - **Build for Node.js.** `upwind build --target=node` writes a plain Node.js server to `.arkor/node/`, and `upwind start` serves it. The addons then need only match the server's operating system, architecture and Node.js ABI. See [Deploy on Node.js](/docs/deploy/node).
 
-:badge[Next release]{tone="next"} `upwind build` stops where a route cannot work without its addon, and names the package, the route and what to use instead. A package that has JavaScript to go on with, such as `ws` or `msgpackr`, runs on that.
+`upwind build` stops where a route cannot work without its addon, and names the package, the route and what to use instead. A package that has JavaScript to go on with, such as `ws` or `msgpackr`, runs on that.
 
 With 0.10.0 such a build fails, or is refused by what would run it: by `upwind deploy` with `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`, and by `upwind preview` with `app requires a native Node Container, which this local stack does not run`. It does not notice `sharp`, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. [`upwind preview --check`](/docs/deploy/preview#check-a-build) finds such a Route Handler, and fails.
 
@@ -222,16 +222,16 @@ What the host provides is in the [adapter's README](https://github.com/arkorlab/
 
 ## The build-time audits
 
-After `next build`, the adapter bundles each Function and audits it, before anything is uploaded. What would keep the Function from running **stops the build**, with the reason. :badge[Next release]{tone="next"} Where only a part of a package cannot run, the build goes on, and says so:
+After `next build`, the adapter bundles each Function and audits it, before anything is uploaded. What would keep the Function from running **stops the build**, with the reason. Where only a part of a package cannot run, the build goes on, and says so:
 
-| Found in a Function                                                                          | 0.10.0                                        | :badge[Next release]{tone="next"} |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------- |
-| [More than 64 MiB](#size-limit)                                                              | Stops                                         | Stops                             |
-| [A module-loader hook](#vm-and-loader-hooks)                                                 | Stops                                         | Stops                             |
-| [A native addon](#native-nodejs-addons) that a route cannot work without                     | Stops, or builds what `upwind deploy` refuses | Stops, and says what to use       |
-| [`node:vm`](#vm-and-loader-hooks) in a package                                               | Stops                                         | Goes on, and names the package    |
-| [A built-in not known to work](#unknown-imports) in a package                                | Stops                                         | Goes on, and names the package    |
-| [A module loaded by a name worked out as the code runs](#loads-the-bundler-could-not-follow) | Stops                                         | Goes on, and names the package    |
+| Found in a Function                                                                          | 0.10.0                                        | 0.11.0                         |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------ |
+| [More than 64 MiB](#size-limit)                                                              | Stops                                         | Stops                          |
+| [A module-loader hook](#vm-and-loader-hooks)                                                 | Stops                                         | Stops                          |
+| [A native addon](#native-nodejs-addons) that a route cannot work without                     | Stops, or builds what `upwind deploy` refuses | Stops, and says what to use    |
+| [`node:vm`](#vm-and-loader-hooks) in a package                                               | Stops                                         | Goes on, and names the package |
+| [A built-in not known to work](#unknown-imports) in a package                                | Stops                                         | Goes on, and names the package |
+| [A module loaded by a name worked out as the code runs](#loads-the-bundler-could-not-follow) | Stops                                         | Goes on, and names the package |
 
 A build that stops says why:
 
@@ -240,7 +240,7 @@ A build that stops says why:
   - a module-loader hook survived bundling (/require\(["'`](?:require|import)-in-the-middle/u)
 ```
 
-:badge[Next release]{tone="next"} A build that goes on names what Workers cannot run. Most packages that have such a part work without it, as `jsdom` does without the scripts of a page:
+A build that goes on names what Workers cannot run. Most packages that have such a part work without it, as `jsdom` does without the scripts of a page:
 
 ```text nocopy
 @stayingupwind/adapter: Workers cannot run these parts of the packages this application uses. A route that needs one fails there, and nothing else does:
@@ -253,12 +253,12 @@ Every bundle of a Function (`app.cjs`, `edge.cjs`) is held to the same rules.
 
 ### Size limit
 
-| Limit                    | Value                                                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan. An app past it [is split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. |
-| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04.                                             |
+| Limit                    | Value                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan. An app past it [is split across several](/docs/develop/large-apps). |
+| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04.           |
 
-Where no split brings the app within the limit, the build fails and [names the routes that do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[Next release]{tone="next"}. Without a split, as in 0.10.0 and earlier, it names the five largest modules:
+Where no split brings the app within the limit, the build fails and [names the routes that do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split). Without a split, as in 0.10.0 and earlier, it names the five largest modules:
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …
@@ -274,13 +274,13 @@ A module left external — imported at run time rather than bundled — must be 
 - **More Node.js built-ins**: `cluster`, `dns/promises`, `domain`, `path/win32`, `stream/consumers`, `v8`. Up to 0.9.0, a build fails on them, and so on the packages that import one: `redis` 5.9 and later, `superagent`, `formidable`, `rate-limiter-flexible` and `prom-client` among them.
 - **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
 
-With 0.10.0, anything else fails the build with `X is imported but not known to be provided by the deployment runtime`. :badge[Next release]{tone="next"} The build goes on, and names the package that asks for a built-in outside the list. It stops only where the Function could not start: at an import of a package nobody installed, or of `node:ffi`, `node:quic`, `node:sea`, `node:test/reporters` or `node:vfs`, which Workers do not have at all.
+With 0.10.0, anything else fails the build with `X is imported but not known to be provided by the deployment runtime`. In 0.11.0, the build goes on, and names the package that asks for a built-in outside the list. It stops only where the Function could not start: at an import of a package nobody installed, or of `node:ffi`, `node:quic`, `node:sea`, `node:test/reporters` or `node:vfs`, which Workers do not have at all.
 
 `process` is not on the list because a Function's `app.cjs` is handed the global `process` in place of the module, and never leaves it external. A package the build leaves to the runtime as an ES module, such as one in `serverExternalPackages`, may import it.
 
 ### `vm` and loader hooks
 
-- **`node:vm`** throws on Workers when it is called. With 0.10.0, a package that uses it (`require("vm")`, `runInNewContext`) fails the build, with `a use of node:vm survived bundling`. :badge[Next release]{tone="next"} The build goes on, and names the package.
+- **`node:vm`** throws on Workers when it is called. With 0.10.0, a package that uses it (`require("vm")`, `runInNewContext`) fails the build, with `a use of node:vm survived bundling`. In 0.11.0, the build goes on, and names the package.
 - **Module-loader hooks** (`require-in-the-middle`, `import-in-the-middle`) fail the build, with `a module-loader hook survived bundling`: no Function starts with one.
 
 Only code counts. A page that names one of these in its text or in an example builds.
@@ -291,7 +291,7 @@ Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentat
 
 A Function carries the modules the bundler finds, so a `require()` or `import()` of a name worked out as the code runs has none to load.
 
-- :badge[Next release]{tone="next"} **More of them are followed**: a name put together around a fixed path (``require(`./locale/${name}.js`)``), one a package keeps in a variable, and a loader it makes with `createRequire`. Where one is left, the build goes on, and names the package.
+- In 0.11.0, **more of them are followed**: a name put together around a fixed path (``require(`./locale/${name}.js`)``), one a package keeps in a variable, and a loader it makes with `createRequire`. Where one is left, the build goes on, and names the package.
 - **With 0.10.0**, the build fails with `a load the bundler could not follow: <file>:<line>: <code>`.
 - **Inside a `try`/`catch`**, the way optional dependencies are loaded, it is recorded and let through: the code already handles the module being absent.
 
@@ -304,7 +304,7 @@ try {
 
 ### Where to look
 
-`.arkor/dependencies.json` records, for each Function: its size uncompressed and gzipped, the packages and files that went into it with their bytes, its `externals`, and its `dynamicRequires` and `guardedRequires`. :badge[Next release]{tone="next"} `warnings` has each part Workers cannot run, by package, with the file and the line. It is written for review and diffs well, so a dependency that grows a Function shows up in a pull request.
+`.arkor/dependencies.json` records, for each Function: its size uncompressed and gzipped, the packages and files that went into it with their bytes, its `externals`, and its `dynamicRequires` and `guardedRequires`. `warnings` has each part Workers cannot run, by package, with the file and the line. It is written for review and diffs well, so a dependency that grows a Function shows up in a pull request.
 
 ## Bundlers
 
@@ -314,7 +314,7 @@ try {
 | `upwind build`         | Turbopack                                                                           |
 | `next build --webpack` | Webpack: a static export, and Node.js-runtime SSR and PPR on Workers (experimental) |
 
-`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` pass the flag on; see [Webpack](/docs/get-started/existing-app#webpack).
+`upwind build --webpack` and `upwind deploy --webpack` pass the flag to `next build`. See [Webpack](/docs/get-started/existing-app#webpack).
 
 ## Next.js and Node.js versions
 

@@ -2,7 +2,6 @@
 title: Workflow SDK を Cloudflare で動かす
 sidebar: Workflow SDK
 description: Vercel の Workflow SDK を使うアプリを、自分の Cloudflare アカウントにデプロイする方法を説明します。Vercel からの移行、対応する機能、`upwind deploy` が作るもの、再デプロイ時の実行の扱い、制限と費用を扱います。
-status: next-release
 ---
 
 Vercel がオープンソースで公開している [Workflow SDK](https://workflow-sdk.dev) を使うと、`"use workflow"` を付けた関数は数分でも数か月でも動き続け、クラッシュやデプロイがあっても続きから再開します。`upwind deploy` は、この関数を自分の Cloudflare アカウントで動かします。**ワークフローのコードは変更しません。** Cloudflare 側で準備するものもありません。ビルドが SDK を使っていれば、デプロイが実行に必要なものを作ります。
@@ -59,13 +58,13 @@ Workflow SDK を使うアプリで変わるのは、次の行です。SDK の [N
 
 - **[すべてのデプロイに必要なもの](/docs/deploy/cloudflare#before-you-begin):** Workers Paid、R2、`workers.dev` のサブドメインです。ワークフローのために、別のプランや製品、トークンの権限を追加する必要はありません。
 - **`workflow` 5.0.0 以降。** バージョン 4 は Workers で動かないため、ビルドが拒否します。
-- **同じリリースの `upwind` と `@stayingupwind/adapter`。** 上のとおりにインストールし、設定しておきます。各行の説明は[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)にあります。
+- **`upwind` と `@stayingupwind/adapter` はどちらも 0.11.0 以降で、同じバージョンにしてください。** 上のとおりにインストールし、設定しておきます。各行の説明は[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)にあります。
 
 :::prompt{title="Workflow SDK を使うアプリを Cloudflare にデプロイできる状態にする" description="`workflow` をインストール済みの Next.js アプリで、コーディングエージェントに貼り付けてください。アプリを確認し、ビルドのローカルプレビューでワークフローを 1 つ動かし、実行計画を表示します。デプロイはしません。"}
 Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` で自分の Cloudflare アカウントにデプロイできる状態にしてください。
 
 1. `node_modules/workflow/package.json` から、インストール済みの `workflow` のバージョンを読んでください。5.0.0 より古ければ、そこで止まって知らせてください。先に更新が必要で、4 から 5 への更新はそれだけで 1 つの変更です。
-2. `next.config` が `workflow/next` の `withWorkflow` で設定をラップしていること、`adapterPath` が `@stayingupwind/adapter` を解決することを確認してください。アダプターがなければ、https://upwind.surf/docs/get-started/existing-app の説明どおりに追加してください。
+2. `next.config` が `workflow/next` の `withWorkflow` で設定をラップしていること、`adapterPath` が `@stayingupwind/adapter` を解決することを確認してください。アダプターがなければ、https://upwind.surf/docs/get-started/existing-app の説明どおりに追加してください。`upwind` と `@stayingupwind/adapter` がどちらも 0.11.0 以降で、同じバージョンであることを確認してください。
 3. プロジェクトと env ファイルから `WORKFLOW_TARGET_WORLD` と `setWorld(` を探してください。表示するのは名前だけにし、秘密の値は表示しないでください。`@workflow/world-postgres` のようなプロジェクト独自の World を指定していたら、そこで止まって知らせてください。そこに保存された実行は移らないので、どうするかは私が決めます。
 4. ワークフローから `experimental_lock` と `experimental_rateLimit` を探し、使っている箇所をすべて挙げてください。Upwind の World はどちらにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
 5. `upwind build` を実行し、空いているポートで `upwind preview` を起動してください。アプリのルートからワークフローを 1 つ開始し、終わるまで状態を読み、実行の ID、状態、結果を報告してください。ワークフローを開始するルートがどれも実際に送信、課金、変更をするものなら、呼び出さずに知らせてください。
@@ -109,7 +108,7 @@ Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` �
    デプロイが公開されると、すぐに実行を開始できます。
 :::
 
-SDK は、実行の状態とキューを保存する場所を **World** と呼びます。Upwind は Durable Objects で作った World を備えていて、`upwind build` と `upwind deploy` のビルドは必ずこれを使います。
+SDK は、実行の状態とキューを保存する場所を **World** と呼びます。`upwind deploy` は Durable Objects で作った World を提供します。プレビュー用の `upwind build` でも、[既定のアダプターとキャッシュホストを使う条件](/docs/storage/workflows#the-world-is-the-hosts)を満たすと、同じ World が組み込まれます。
 
 ### 実行の様子を見る
 
@@ -189,7 +188,7 @@ AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npm
 
 - **`experimental_lock()` と `experimental_rateLimit()`。** この World の仕様バージョンは 8 です。レート制限には 10、ロックには 11 が必要です。
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
-- **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。webpack で World を含めてビルドするには、`upwind build --webpack` または `upwind deploy --webpack` を使ってください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
+- **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。`upwind deploy --webpack` を使うか、[World を自動選択する条件](/docs/storage/workflows#the-world-is-the-hosts)を満たした上で `upwind build --webpack` を実行してください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
 耐久性の低い方式に黙って切り替えることはありません。実行をメモリーだけに置くこともありません。
 
