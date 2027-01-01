@@ -14,8 +14,9 @@ This directory is a project of its own. It is outside the repository's pnpm work
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
 two public deployments over the network. This one measures builds, on one machine.
 
-- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — the latest results, in tables and in sentences
-  ready to quote.
+- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — historical results from 2026-12-26 with
+  Upwind 0.9.0 and pnpm 12.18.0. The [inputs for that run](https://github.com/arkorlab/upwind/tree/3706b4587a280882621181ddc61fdd70309adfdc/benchmarks/build-comparison)
+  include the original lockfiles. The commands below use the updated dependencies.
 - [`results/`](results) — measured results, one directory per run: `results.json` (every build,
   every probe), `summary.json` (medians and ranges), and the tables as `summary.md` and, in
   Japanese, `summary.ja.md`.
