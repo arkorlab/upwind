@@ -77,11 +77,13 @@ export async function publishingKeyOf(
  * invalidation that sent the request here, recorded by the host as the pull was on its way, say.
  */
 function unmarkedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
+  const now = nowMs();
+  if (publishing.freshUntil !== undefined && now >= publishing.freshUntil) return false;
   return (
     runtime.tags.validityOf(
       publishing.tags,
       publishing.observedAt,
-      nowMs(),
+      now,
       publishing.observedTagRevision,
     ) === 'fresh'
   );
@@ -439,14 +441,20 @@ export async function givingBack(
  * same budget. Give up the lease identity, so it can answer only a miss, subject to all of
  * answeringAtOnce's tag and age checks, and never beyond the render's own freshness.
  */
-export function keepWrittenGet(runtime: CacheRuntime, lease: Leased, at: number): void {
+export function keepWrittenGet(runtime: CacheRuntime, lease: Leased): void {
   const { entryId } = lease;
   const own = runtime.publishing.get(entryId);
-  if (own?.attemptId !== lease.attemptId || runtime.letGo.has(own)) return;
-  const { revalidate, expire } = own.render.cacheControl;
-  const fresh = Math.min(revalidate === false ? Infinity : revalidate, expire ?? Infinity);
-  const ttl = Math.min(own.observedAt + runtime.holdMs, at + fresh * MS_PER_SECOND) - nowMs();
+  if (own?.attemptId !== lease.attemptId || own.freshUntil === undefined || runtime.letGo.has(own))
+    return;
+  const ttl = Math.min(own.observedAt + runtime.holdMs, own.freshUntil) - nowMs();
   if (ttl > 0) runtime.publishing.set(entryId, { ...own, attemptId: undefined }, ttl);
+}
+
+/** The hold starts before rendering, but the response lifetime starts when the render completes. */
+function freshUntil(render: StaticRender, at: number): number {
+  const { revalidate, expire } = render.cacheControl;
+  const fresh = Math.min(revalidate === false ? Infinity : revalidate, expire ?? Infinity);
+  return at + fresh * MS_PER_SECOND;
 }
 
 /** The completed render and the view its reads were actually made against. */
@@ -470,7 +478,7 @@ export interface CompletedRender {
 export async function answeringUntilSettled(
   { runtime, target }: RegenerationInput,
   lease: Leased | undefined,
-  { render, observedTagRevision, observedLosses, held, observedAt }: CompletedRender,
+  { render, observedTagRevision, observedLosses, held, observedAt, at }: CompletedRender,
   {
     key: entryId,
     renderedBeforePull,
@@ -491,6 +499,7 @@ export async function answeringUntilSettled(
     observedLosses,
     held,
     observedAt,
+    ...(target.descriptor.kind === 'app-route' && { freshUntil: freshUntil(render, at) }),
     ...(renderedBeforePull && { renderedBeforePull }),
     published,
   };

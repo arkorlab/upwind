@@ -253,6 +253,43 @@ describe('static GET Route Handler generations', () => {
     expect(authority.commits).toHaveLength(1);
   });
 
+  it('stops offering a short-lived GET while its lease is still on the way', async () => {
+    const { cache, requestRoute, pending } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const gate = Promise.withResolvers<true>();
+    const start = cache.host.startAttempt.bind(cache.host);
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
+      await gate.promise;
+      return start(input);
+    });
+    const pathname = '/daily/short';
+    const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      Response.json(
+        { count: 99 },
+        { headers: { 'cache-control': 's-maxage=1, stale-while-revalidate=0' } },
+      ),
+    );
+    const answer = await requestRoute(DAILY, pathname);
+    try {
+      await vi.waitFor(() => {
+        expect(lease).toHaveBeenCalledTimes(1);
+      });
+      await withClock(NOW + 500, () => {
+        expect(answeringAtOnce(cache, 'miss', key)).toBeDefined();
+        return Promise.resolve();
+      });
+      await withClock(NOW + 1000, () => {
+        expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
+        return Promise.resolve();
+      });
+    } finally {
+      gate.resolve(true);
+      await answer.text();
+      await Promise.all(pending);
+    }
+  });
+
   it('keeps only a completed capture from overlapping GETs, with one publication', async () => {
     const { cache, requestRoute, pending, authority } = deployment();
     await cache.tags.sync(cache.host, NOW);

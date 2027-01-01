@@ -462,7 +462,7 @@ async function publish(
     );
     if (committed.kind === 'published') {
       if (committed.standing === true && target.descriptor.kind === 'app-route') {
-        keepWrittenGet(runtime, lease, at);
+        keepWrittenGet(runtime, lease);
       }
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
       // A large record can stay in KV. Its revision still retires earlier copies on the edge.

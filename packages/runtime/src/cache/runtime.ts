@@ -96,6 +96,8 @@ export interface Publishing {
   readonly held: HeldTags;
   /** When the pull was asked for, or the start of a first GET rendered ahead of the pull. */
   readonly observedAt: number;
+  /** A completed GET may need revalidation before the isolate's hold ends. */
+  readonly freshUntil?: number;
   /** A first GET may be publishing before any pull has established the view. */
   readonly renderedBeforePull?: true;
   /**
