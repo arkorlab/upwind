@@ -4,7 +4,6 @@ import {
   policyFromCacheControl,
   type RouteEntryDescriptor,
 } from '@stayingupwind/core/cache';
-import { releaseStream } from '@stayingupwind/core/util';
 
 import type { NodeHandler } from '../app-module.ts';
 import type { Run } from '../node-bridge.ts';
@@ -168,8 +167,8 @@ export type RegenerationOutcome =
   | {
       readonly kind: 'skipped';
       readonly render: CapturedRender | undefined;
-      /** A response with cookies is never stored. Only a first GET keeps the stream to send. */
-      readonly privateRoute?: Response | 'discarded';
+      /** The synthetic GET set cookies. Its bytes and cookies are never reused. */
+      readonly privateRoute?: true;
     }
   | { readonly kind: 'refused'; readonly reason: string }
   | {
@@ -487,16 +486,6 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   return outcome;
 }
 
-/** Only a first GET can forward a live response. A background regeneration has no visitor. */
-function skippedRender(
-  response: Response | undefined,
-): Extract<RegenerationOutcome, { kind: 'skipped' }> {
-  if (response === undefined) return { kind: 'skipped', render: undefined };
-  releaseStream(response.body, 'a regeneration cannot store cookies');
-  if (response.status >= HTTP_SERVER_ERROR) throw new RenderFailureError(response.status);
-  return { kind: 'skipped', render: undefined, privateRoute: 'discarded' };
-}
-
 async function withLease(
   input: RegenerationInput,
   entryId: string | undefined,
@@ -587,11 +576,14 @@ async function withLease(
     const rendered = await renderForRegeneration(input, lease.attemptId, held);
     // What the render read is all read: work it left behind its answer reads in its context still.
     held.close();
-    if (rendered === undefined || rendered instanceof Response) {
-      const skipped = skippedRender(rendered);
+    if (rendered === undefined || rendered === 'private-route') {
       stopHeartbeat();
       await abandon(input, lease, 'skipped');
-      return skipped;
+      return {
+        kind: 'skipped',
+        render: undefined,
+        ...(rendered === 'private-route' && { privateRoute: true }),
+      };
     }
     captured = rendered;
     if (captured.status >= HTTP_SERVER_ERROR) {

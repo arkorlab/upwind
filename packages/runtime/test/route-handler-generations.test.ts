@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { deriveEntry } from '@stayingupwind/core/cache';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { renderForVisitor } from '../src/answers.ts';
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
 import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
@@ -248,40 +249,97 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
-  it('returns each GET’s own cookies without publishing the response or repeating its render', async () => {
+  it('uses the visitor’s request for a private route and remembers only that it is private', async () => {
     const { requestRoute, authority, pending } = deployment();
     const expiry = 'theme=forest; Path=/; Expires=Wed, 01 Jan 2031 00:00:00 GMT';
-    let count = 0;
-    vi.mocked(invokeNodeHandler).mockImplementation(() => {
-      count += 1;
+    vi.mocked(invokeNodeHandler).mockImplementation(({ request }) => {
+      const cookie = request.headers.get('cookie') ?? 'locale=default';
       const headers = new Headers({ 'cache-control': 's-maxage=3600' });
-      headers.append('set-cookie', `visit=${String(count)}; Path=/`);
+      headers.append('set-cookie', `${cookie}; Path=/`);
       headers.append('set-cookie', expiry);
-      return Promise.resolve(Response.json({ count }, { headers }));
+      return Promise.resolve(
+        Response.json({ cookie, host: new URL(request.url).host }, { headers }),
+      );
     });
-    for (const visit of [1, 2]) {
-      const answer = await requestRoute(DAILY, '/daily/cookies', NOW + visit);
-      await expect(answer.json()).resolves.toStrictEqual({ count: visit });
-      expect(answer.headers.getSetCookie()).toStrictEqual([
-        `visit=${String(visit)}; Path=/`,
-        expiry,
-      ]);
+    for (const cookie of ['locale=fr', 'locale=ja']) {
+      const answer = await requestRoute(DAILY, '/daily/cookies', NOW, { headers: { cookie } });
+      await expect(answer.json()).resolves.toStrictEqual({ cookie, host: 'app.test' });
+      expect(answer.headers.getSetCookie()).toStrictEqual([`${cookie}; Path=/`, expiry]);
       expect(answer.headers.get('cache-control')).toContain('no-store');
     }
-    const ids = vi
-      .mocked(invokeNodeHandler)
-      .mock.calls.map(([call]) => call.request.headers.get('x-invocation-id'));
+    const requests = vi.mocked(invokeNodeHandler).mock.calls.map(([call]) => call.request);
+    expect(requests.map((request) => request.headers.get('cookie'))).toStrictEqual([
+      null,
+      'locale=fr',
+      'locale=ja',
+    ]);
+    const ids = requests.map((request) => request.headers.get('x-invocation-id'));
     expect(ids).not.toContain(null);
-    expect(new Set(ids).size).toBe(2);
+    expect(new Set(ids).size).toBe(3);
     await Promise.all(pending);
     expect(authority.calls).not.toContain('POST /attempts');
     expect(authority.commits).toHaveLength(0);
+  });
+
+  it('filters private GET headers while forwarding each real cookie', async () => {
+    const { requestRoute } = deployment();
+    const headers = {
+      'cache-control': 's-maxage=60',
+      'set-cookie': 'locale=ja; Path=/',
+      'x-middleware-set-cookie': 'internal',
+      'x-next-cache-tags': 'catalog',
+      'x-app-version': '3',
+      'x-arkor-private': 'internal',
+    };
+    vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(new Response('synthetic', { headers }))
+      .mockResolvedValueOnce(new Response('welcome', { headers }));
+    const answer = await requestRoute(DAILY, '/daily/cookies');
+    await expect(answer.text()).resolves.toBe('welcome');
+    expect(answer.headers.getSetCookie()).toStrictEqual(['locale=ja; Path=/']);
+    expect(answer.headers.get('x-app-version')).toBe('3');
+    expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
+    expect(answer.headers.has('x-next-cache-tags')).toBe(false);
+    expect(answer.headers.has('x-arkor-private')).toBe(false);
+  });
+
+  it('also keeps the original request and header filter when the entry is busy', async () => {
+    const pathname = '/daily/cookies';
+    const url = `${pathname}?view=grid`;
+    const request = new Request(`https://app.test${url}`, { headers: { cookie: 'locale=fr' } });
+    const headers = {
+      'cache-control': 's-maxage=60',
+      'set-cookie': 'locale=fr; Path=/',
+      'x-middleware-set-cookie': 'internal',
+    };
+    const invoke = vi
+      .mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(new Response('synthetic', { headers }))
+      .mockResolvedValueOnce(new Response('welcome', { headers }));
+    const answer = await renderForVisitor(
+      {
+        request,
+        initURL: request.url,
+        app: { entries: {} },
+        edge: { entries: {} },
+        run: (work) => work(),
+        waitUntil: vi.fn(),
+      },
+      { handler, descriptor: { kind: 'app-route', route: DAILY, pathname } },
+      { representation: 'route-body', url },
+    );
+    await expect(answer?.text()).resolves.toBe('welcome');
+    expect(invoke.mock.calls[1]?.[0].request.headers.get('cookie')).toBe('locale=fr');
+    expect(invoke.mock.calls[1]?.[0].url).toBe(url);
+    expect(answer?.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
+    expect(answer?.headers.has('x-middleware-set-cookie')).toBe(false);
   });
 
   it('does not seed a shared response with cookies during manual revalidation', async () => {
     const { publish, requestRoute, authority, pending } = deployment();
     const headers = { 'cache-control': 's-maxage=3600', 'set-cookie': 'locale=fr; Path=/' };
     vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(Response.json({ locale: 'fr' }, { headers }))
       .mockResolvedValueOnce(Response.json({ locale: 'fr' }, { headers }))
       .mockResolvedValueOnce(Response.json({ locale: 'fr' }, { headers }));
     await publish('/daily/cookies');

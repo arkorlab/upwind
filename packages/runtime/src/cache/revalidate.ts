@@ -329,7 +329,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
     waitUntil: context.waitUntil,
     run: context.run,
   });
-  if (outcome.kind === 'skipped' && outcome.privateRoute === 'discarded') {
+  if (outcome.kind === 'skipped' && outcome.privateRoute === true) {
     // A handler that sets cookies must run for each visitor. Retire any previous shared answer.
     await invalidateNow(runtime, await tags());
     return;

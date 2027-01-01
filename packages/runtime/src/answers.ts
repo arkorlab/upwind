@@ -40,6 +40,8 @@ import { findShell, generationPathname, getStore, isClassShell, type Store } fro
  * whichever of those it has.
  */
 
+const SET_COOKIE = 'set-cookie';
+
 /** The entry a request names, and the handler that renders it. */
 export interface Target {
   readonly descriptor: RouteEntryDescriptor;
@@ -249,10 +251,37 @@ export async function renderDocumentForVisitor(
   });
 }
 
-/** Keep the handler's Set-Cookie fields on the live response only. */
-export function privateRouteAnswer(response: Response): Response {
-  return withHeadersChanged(response, (headers) => {
-    headers.set('cache-control', 'private, no-store');
+/**
+ * Only the handler invoked with this visitor's request can set their cookies. Give Next.js a
+ * fresh invocation ID so its minimal-mode cache cannot replay another visitor's response.
+ */
+export async function renderPrivateRoute(
+  input: RoutedInput,
+  handler: NodeHandler,
+  url: string,
+): Promise<Response> {
+  const headers = stripPlatformHeaders(input.request.headers);
+  headers.set('x-invocation-id', crypto.randomUUID());
+  const response = await invokeNodeHandler({
+    handler,
+    request: new Request(input.request, { headers }),
+    url,
+    requestMeta: baseRequestMeta(input),
+    waitUntil: input.waitUntil,
+    run: input.run,
+  });
+  // Use the usual output filter, restoring only real cookies from the live response. Leave
+  // them as separate fields so that a comma in an Expires attribute stays with its cookie.
+  const allowed = answerHeaders('route-body', Object.fromEntries(response.headers), false);
+  if (input.request.method === 'HEAD') {
+    for (const cookie of response.headers.getSetCookie()) allowed.append(SET_COOKIE, cookie);
+    releaseStream(response.body, 'a HEAD is answered without the body');
+    return new Response(null, { status: response.status, headers: allowed });
+  }
+  return withHeadersChanged(response, (out) => {
+    const removed = [...out.keys()].filter((name) => name !== SET_COOKIE && !allowed.has(name));
+    for (const name of removed) out.delete(name);
+    for (const [name, value] of allowed) out.set(name, value);
   });
 }
 
@@ -285,12 +314,9 @@ async function streamForVisitor(
     releaseStream(response.body, 'dynamic here: the usual path answers');
     return undefined;
   }
-  if (
-    want.representation === 'route-body' &&
-    input.request.method === 'GET' &&
-    response.headers.has('set-cookie')
-  ) {
-    return privateRouteAnswer(response);
+  if (want.representation === 'route-body' && response.headers.has(SET_COOKIE)) {
+    releaseStream(response.body, 'the cookie-setting handler needs the original request');
+    return renderPrivateRoute(input, target.handler, want.url);
   }
   const init = {
     status: response.status,

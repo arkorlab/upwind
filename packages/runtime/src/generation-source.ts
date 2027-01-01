@@ -30,3 +30,13 @@ export interface GenerationSource extends Want {
    */
   readonly onKeptFromBuild?: (() => void) | undefined;
 }
+
+/** What a request wants of the entry `source` names. */
+export function wantOf(source: GenerationSource): Want {
+  return {
+    representation: source.representation,
+    url: source.url,
+    prefetch: source.prefetch,
+    withheld: source.withheld,
+  };
+}

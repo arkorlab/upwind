@@ -3,7 +3,7 @@ import type { RouteEntryKind } from '@stayingupwind/core/cache';
 import {
   answerFromPublishing,
   answerFromRender,
-  privateRouteAnswer,
+  renderPrivateRoute,
   renderForVisitor,
   type Want,
   withOutcome,
@@ -68,8 +68,8 @@ export async function answerFromJob(
     return answered === undefined ? undefined : withOutcome(answered, 'accepted');
   }
   if (outcome.kind === 'skipped') {
-    return outcome.privateRoute instanceof Response
-      ? privateRouteAnswer(outcome.privateRoute)
+    return outcome.privateRoute === true
+      ? renderPrivateRoute(job.input, job.target.handler, want.url)
       : undefined;
   }
   // The render this isolate is publishing of the entry, or has just published: the page the requests

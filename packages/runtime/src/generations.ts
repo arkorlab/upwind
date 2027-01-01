@@ -27,6 +27,7 @@ import {
   documentWant,
   renderCompletedRscForVisitor,
   renderForVisitor,
+  renderPrivateRoute,
   type Target,
   type Want,
   withOutcome,
@@ -40,7 +41,7 @@ import { answeringAtOnce } from './cache/publishing.ts';
 import { catchUp, settledWithin } from './cache/pulls.ts';
 import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
-import { foundDynamic, rememberingDynamic } from './dynamic-misses.ts';
+import { foundDynamic, foundPrivateRoute, rememberingDynamic } from './dynamic-misses.ts';
 import { nodeHandlerOf } from './entries.ts';
 import {
   answerFromGeneration,
@@ -52,7 +53,7 @@ import {
   renderRequest,
   type Wanted,
 } from './generation-answers.ts';
-import type { GenerationSource } from './generation-source.ts';
+import { type GenerationSource, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
 import { lateLookup, renderedForLateRecord } from './late-record.ts';
 import {
@@ -527,6 +528,13 @@ export async function serveFromGeneration(
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
   const once = !sameEntry(input.regenerated, descriptor);
+  if (
+    lookup.kind !== 'generation' &&
+    descriptor.kind === 'app-route' &&
+    foundPrivateRoute(runtime, descriptor)
+  ) {
+    return renderPrivateRoute(input, handler, source.url);
+  }
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);
   if (lookup.kind === 'unavailable') {
     const answered = await answerUnavailable(job, lookup, { source, want, once });
@@ -557,16 +565,6 @@ export async function serveFromGeneration(
     behind();
   }
   return answer;
-}
-
-/** What a request wants of the entry `source` names. */
-function wantOf(source: GenerationSource): Want {
-  return {
-    representation: source.representation,
-    url: source.url,
-    prefetch: source.prefetch,
-    withheld: source.withheld,
-  };
 }
 
 /**

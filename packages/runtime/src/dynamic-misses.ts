@@ -25,9 +25,10 @@ const DYNAMIC_MISS_BYTES = DYNAMIC_MISS_KIB * KIB;
 const UTF16_BYTES = 2;
 
 /** The entries each isolate found dynamic here at a miss, lately (`DYNAMIC_MISS_MS`). */
-const dynamicMisses = new WeakMap<CacheRuntime, TtlCache<string, true>>();
+type Miss = 'dynamic' | 'private-route';
+const dynamicMisses = new WeakMap<CacheRuntime, TtlCache<string, Miss>>();
 
-function missesOf(runtime: CacheRuntime): TtlCache<string, true> {
+function missesOf(runtime: CacheRuntime): TtlCache<string, Miss> {
   let misses = dynamicMisses.get(runtime);
   if (misses === undefined) {
     misses = new TtlCache(DYNAMIC_MISS_MS, DYNAMIC_MISS_ENTRIES, nowMs, {
@@ -49,6 +50,14 @@ export function foundDynamic(runtime: CacheRuntime, descriptor: RouteEntryDescri
   return missesOf(runtime).get(keyOf(descriptor)) !== undefined;
 }
 
+/** Remember only the classification, never the response or any visitor data. */
+export function foundPrivateRoute(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+): boolean {
+  return missesOf(runtime).get(keyOf(descriptor)) === 'private-route';
+}
+
 /**
  * A regeneration's outcome as it comes; one of an entry with no generation (`replaces: null`) — at a
  * miss, behind a prefetch of one, or in the foreground the edge asked for having no record — that
@@ -63,8 +72,11 @@ export async function rememberingDynamic(
   const outcome = await regeneration;
   // A static GET that sets cookies still needs a separate Next.js invocation ID on the next
   // request. The ordinary dynamic path could reuse another visitor's short-lived response.
-  if (replaces === null && outcome.kind === 'skipped' && outcome.privateRoute === undefined) {
-    missesOf(runtime).set(keyOf(descriptor), true);
+  if (replaces === null && outcome.kind === 'skipped') {
+    missesOf(runtime).set(
+      keyOf(descriptor),
+      outcome.privateRoute === true ? 'private-route' : 'dynamic',
+    );
   }
   return outcome;
 }

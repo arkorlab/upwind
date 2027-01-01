@@ -75,8 +75,8 @@ export interface StaticRendering {
   readonly captured: CapturedRender | undefined;
   /** The status the render's response answered with. */
   readonly answered: number | undefined;
-  /** A static route that set cookies can answer only the visitor who asked for it. */
-  readonly privateRoute?: Response | undefined;
+  /** The handler set cookies and needs to run with the visitor's request. */
+  readonly privateRoute: boolean;
 }
 
 /**
@@ -160,9 +160,9 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     answered = response.status;
     return response;
   };
-  let privateRoute: Response | undefined;
-  const captured = await renderCaptured(input.kind, invoke, (response) => {
-    privateRoute = response;
+  let privateRoute = false;
+  const captured = await renderCaptured(input.kind, invoke, () => {
+    privateRoute = true;
   });
   return { request, captured, answered, privateRoute };
 }
@@ -188,7 +188,7 @@ export async function renderForRegeneration(
   input: RegenerationInput,
   attemptId: string,
   held: HeldTags,
-): Promise<StaticRender | Response | undefined> {
+): Promise<StaticRender | 'private-route' | undefined> {
   const { target } = input;
   const { request, captured, answered, privateRoute } = await renderStatically({
     request: input.request,
@@ -205,12 +205,12 @@ export async function renderForRegeneration(
     waitUntil: input.waitUntil,
     run: (work) => input.run(() => asRegeneration(() => held.run(work))),
   });
-  if (privateRoute !== undefined) return privateRoute;
   // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
   // not a page dynamic here, which answers what it renders, and not to be remembered as one.
   if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
     throw new RenderFailureError(answered);
   }
+  if (privateRoute) return 'private-route';
   if (captured === undefined) return undefined;
   return staticPageRender(input, request, captured);
 }

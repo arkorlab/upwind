@@ -5,6 +5,7 @@ import {
   type RuntimeCacheControl,
   runtimeCacheControlFromHeader,
 } from '@stayingupwind/core/cache';
+import { releaseStream } from '@stayingupwind/core/util';
 
 import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
@@ -282,7 +283,7 @@ export async function renderAppPage(
 export async function renderCaptured(
   kind: RouteEntryKind,
   invoke: (meta: CaptureMeta) => Promise<Response>,
-  onPrivateRoute?: (response: Response) => void,
+  onPrivateRoute?: () => void,
 ): Promise<CapturedRender | undefined> {
   if (kind === 'app-page') {
     const render = await renderAppPage(invoke);
@@ -297,14 +298,11 @@ export async function renderCaptured(
   // render404 needs the notFound signal that keeps the client router from reloading the document.
   const page = kind === 'pages' ? { missing: false } : undefined;
   const response = await invoke({ requestMeta: {}, expectNoResponse: false, page });
-  // A handler can set cookies even on a static response. Leave its stream and separate cookie
-  // headers with the caller. A dynamic response still needs the visitor's original request.
+  // A handler can set cookies even on a static response. The synthetic request had none of
+  // the visitor's cookies. Its answer is unsuitable both for storage and for this visitor.
   if (kind === 'app-route' && response.headers.has('set-cookie')) {
-    if (onPrivateRoute === undefined || cacheLifetimeOf(response) === undefined) {
-      await response.body?.cancel();
-    } else {
-      onPrivateRoute(response);
-    }
+    releaseStream(response.body, 'a cookie-setting GET needs the visitor’s request');
+    if (cacheLifetimeOf(response) !== undefined) onPrivateRoute?.();
     return undefined;
   }
   const render = await captureResponse(response);
