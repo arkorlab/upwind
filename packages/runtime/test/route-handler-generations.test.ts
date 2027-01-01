@@ -369,6 +369,23 @@ describe('static GET Route Handler generations', () => {
     expect(authority.calls).toStrictEqual([]);
   });
 
+  it('retires earlier GETs even when a commit returns only the record revision', async () => {
+    const { cache, publish } = deployment();
+    vi.spyOn(cache.host, 'commit').mockResolvedValueOnce({
+      kind: 'published',
+      generationId: 'large',
+      recordRevision: 17,
+    });
+    const receipt = await publish(FEED);
+    const { entryId } = await deriveEntry(SCOPE, {
+      kind: 'app-route',
+      route: FEED,
+      pathname: FEED,
+    });
+    expect(receipt.published).toStrictEqual(new Map([[entryId, 17]]));
+    expect(receipt.revision).toBeUndefined();
+  });
+
   it.each([
     [FEED, FEED],
     [DAILY, '/daily/next'],

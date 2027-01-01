@@ -346,9 +346,14 @@ describe('the records a deployment has published', () => {
     });
     await commit(standingScope, { record: rewritten, seq: 5 });
 
-    await leaseAndCommit(behindScope, { seq: 5, recordRevision: 2 });
+    const outcome = await leaseAndCommit(behindScope, { seq: 5, recordRevision: 2 });
     await leaseAndCommit(standingScope, { seq: 5, recordRevision: 2 });
 
+    expect(outcome).toStrictEqual({
+      kind: 'published',
+      generationId: 'generation-5',
+      recordRevision: 2,
+    });
     await expect(readElsewhere(behindScope, 4)).resolves.toBeUndefined();
     await expect(readElsewhere(standingScope, 4)).resolves.toStrictEqual(rewritten);
   });

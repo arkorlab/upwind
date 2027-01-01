@@ -353,6 +353,8 @@ export type CommitOutcome =
        * may still find the generation it replaced (`readRecord`).
        */
       readonly record?: Uint8Array | undefined;
+      /** Where a record too large to hand back stands, as reported by the authority. */
+      readonly recordRevision?: number | undefined;
     }
   | { readonly kind: 'refused'; readonly reason: string };
 

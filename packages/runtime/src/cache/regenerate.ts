@@ -466,12 +466,12 @@ async function publish(
     );
     if (committed.kind === 'published') {
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
+      // A large record can stay in KV. Its revision still retires earlier copies on the edge.
+      const revision = published?.header.revision ?? committed.recordRevision;
       return {
         kind: 'published',
         generationId: committed.generationId,
-        ...(published !== undefined && {
-          record: { entryId: lease.entryId, revision: published.header.revision },
-        }),
+        ...(revision !== undefined && { record: { entryId: lease.entryId, revision } }),
       };
     }
     runtime.log('regeneration not published', {

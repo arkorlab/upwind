@@ -489,7 +489,11 @@ class GatewayHost implements CacheHost {
             : { seq: committed.seq, revision: committed.recordRevision };
         await this.#records?.drop(entryId, than);
       }
-      return { kind: 'published', generationId: committed.generationId };
+      return {
+        kind: 'published',
+        generationId: committed.generationId,
+        ...(committed.recordRevision !== undefined && { recordRevision: committed.recordRevision }),
+      };
     }
     await this.#records?.keep(record.entryId, record.bytes, record);
     return { kind: 'published', generationId: committed.generationId, record: record.bytes };
