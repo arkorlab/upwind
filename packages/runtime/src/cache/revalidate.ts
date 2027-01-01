@@ -33,7 +33,6 @@ import { requestContext } from './context.ts';
 import { currentGeneration } from './current.ts';
 import { generationClassShell } from './generation-tags.ts';
 import { invalidateNow } from './handlers.ts';
-import { hostTagsOf } from './host-tags.ts';
 import { regenerate } from './regenerate.ts';
 import type { CacheRuntime } from './runtime.ts';
 
@@ -334,10 +333,10 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   if (published.kind !== 'published') {
     throw new Error(`revalidate: ${pathname} was not regenerated (${published.kind})`);
   }
-  if (descriptor.kind === 'app-route' && published.revision !== undefined) {
+  if (descriptor.kind === 'app-route' && published.record !== undefined) {
     // A successful API response can be followed immediately by a GET that the edge answers
     // itself. Retire only records older than the publication, without invalidating it at the host.
-    context.invalidated.retireBefore(hostTagsOf(pathTags(store, pathname)), published.revision);
+    context.invalidated.retireBefore(published.record);
   }
   if (shared) {
     const spellings = [

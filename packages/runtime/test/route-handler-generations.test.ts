@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { packPrerenders, type Prerender } from '@stayingupwind/core/bundle';
-import { policyFromCacheControl } from '@stayingupwind/core/cache';
+import { deriveEntry, policyFromCacheControl } from '@stayingupwind/core/cache';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
@@ -359,7 +359,8 @@ describe('static GET Route Handler generations', () => {
     const receipt = await publish(path);
     expect(authority.commits).toHaveLength(1);
     expect(authority.invalidations).toStrictEqual([]);
-    expect(receipt.published).toStrictEqual(new Map([[`_N_T_${path}`, 1]]));
+    const { entryId } = await deriveEntry(SCOPE, { kind: 'app-route', route, pathname: path });
+    expect(receipt.published).toStrictEqual(new Map([[entryId, 1]]));
     expect(receipt.revision).toBeUndefined();
     await expect(read(route, path, NOW + 1000)).resolves.toStrictEqual({ path, count: 1 });
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);

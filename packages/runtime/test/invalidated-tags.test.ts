@@ -181,10 +181,10 @@ describe('what a request invalidated at once', () => {
   it('keeps published GETs independent of invalidations with or without revisions', () => {
     const invalidated = new InvalidatedTags();
     invalidated.add(['posts'], 5);
-    invalidated.retireBefore(['_N_T_/feed'], 7);
-    invalidated.retireBefore(['_N_T_/news'], 9);
-    invalidated.retireBefore(['_N_T_/feed'], 6);
-    const routes = '7:_N_T_%2Ffeed,9:_N_T_%2Fnews';
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 7 });
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111112', revision: 9 });
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 6 });
+    const routes = '7:ent_111111111111111111111,9:ent_111111111111111111112';
     const { headers } = withInvalidatedTags(new Response('ok'), invalidated);
     expect(headers.get(INVALIDATED_TAGS_HEADER)).toBe('posts');
     expect(headers.get(INVALIDATED_REVISION_HEADER)).toBe('5');
@@ -200,9 +200,9 @@ describe('what a request invalidated at once', () => {
     const invalidated = new InvalidatedTags();
     const quiet = withInvalidatedTags(new Response('ok', { headers }), invalidated);
     expect(quiet.headers.has(PUBLISHED_ROUTES_HEADER)).toBe(false);
-    invalidated.retireBefore(['_N_T_/feed'], 7);
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 7 });
     const told = withInvalidatedTags(new Response('ok', { headers }), invalidated);
-    expect(told.headers.get(PUBLISHED_ROUTES_HEADER)).toBe('7:_N_T_%2Ffeed');
+    expect(told.headers.get(PUBLISHED_ROUTES_HEADER)).toBe('7:ent_111111111111111111111');
     expect(told.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
     expect(told.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
   });

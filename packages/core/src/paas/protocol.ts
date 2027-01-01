@@ -1,3 +1,5 @@
+import { ENTRY_ID_PREFIX } from '../cache/keys.ts';
+import { isId } from '../util/id.ts';
 import { LOG_CORRELATION_HEADER } from './log-context.ts';
 
 /**
@@ -263,7 +265,7 @@ export const WINDOWED_TAGS_HEADER = 'x-arkor-windowed-tags';
  */
 export const WINDOWED_REVISION_HEADER = 'x-arkor-windowed-revision';
 /**
- * The tags of static GETs a Pages API published, each with the revision of its own new
+ * The entries of static GETs a Pages API published, each with the revision of its own new
  * record. No invalidation was made. Treating this as a scope invalidation would hold
  * unrelated requests for a pull of the tags (`catchUp`).
  */
@@ -438,36 +440,29 @@ export function invalidatedTagsValue(tags: Iterable<string>): string {
   return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
 }
 
-/** A revision per path tag, as a response can publish several GETs in succession. */
+/** A revision per entry, as a response can publish several GETs in succession. */
 export function publishedRoutesValue(routes: ReadonlyMap<string, number>): string {
   const pairs: string[] = [];
-  for (const [tag, revision] of routes) {
-    const escaped = escapedTag(tag);
-    if (escaped === undefined) return EVERY_TAG;
-    pairs.push(`${String(revision)}:${escaped}`);
+  for (const [entryId, revision] of routes) {
+    pairs.push(`${String(revision)}:${entryId}`);
   }
   const value = pairs.join(',');
   return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
 }
 
 /** No bounds for an oversized or unreadable list. The edge can still drop its local copies. */
-export function parsePublishedRoutes(
-  value: string,
-): { tag: string; revision: number }[] | undefined {
+export function parsePublishedRoutes(value: string): ReadonlyMap<string, number> | undefined {
   if (value === EVERY_TAG || value.length > INVALIDATED_TAGS_MAX_LENGTH) return undefined;
-  const bounds = [];
-  try {
-    for (const pair of value.split(',')) {
-      const split = pair.indexOf(':');
-      if (split < 1 || split === pair.length - 1) return undefined;
-      const revision = wholeNumber(pair.slice(0, split));
-      if (revision === undefined) return undefined;
-      bounds.push({ tag: decodeURIComponent(pair.slice(split + 1)), revision });
-    }
-    return bounds;
-  } catch {
-    return undefined;
+  const bounds = new Map<string, number>();
+  for (const pair of value.split(',')) {
+    const split = pair.indexOf(':');
+    if (split < 1) return undefined;
+    const revision = wholeNumber(pair.slice(0, split));
+    const entryId = pair.slice(split + 1);
+    if (revision === undefined || !isId(ENTRY_ID_PREFIX, entryId)) return undefined;
+    bounds.set(entryId, Math.max(bounds.get(entryId) ?? 0, revision));
   }
+  return bounds;
 }
 
 /** The tags a header `invalidatedTagsValue` wrote names; `undefined` for every tag. */

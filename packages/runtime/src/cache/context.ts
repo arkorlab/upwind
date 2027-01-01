@@ -251,11 +251,15 @@ export class InvalidatedTags {
    * A successful manual publication retires earlier copies of just this route. Keep it
    * apart from invalidations, and keep the bound of each GET the response published.
    */
-  retireBefore(tags: readonly string[], revision: number): void {
+  retireBefore({
+    entryId,
+    revision,
+  }: {
+    readonly entryId: string;
+    readonly revision: number;
+  }): void {
     this.#published ??= new Map();
-    for (const tag of tags) {
-      this.#published.set(tag, Math.max(this.#published.get(tag) ?? 0, revision));
-    }
+    this.#published.set(entryId, Math.max(this.#published.get(entryId) ?? 0, revision));
   }
 
   get published(): ReadonlyMap<string, number> | undefined {

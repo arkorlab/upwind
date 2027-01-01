@@ -133,7 +133,14 @@ export function condemnationOf(
   memory: EdgeMemory,
   pack: DecodedGenerationPack,
 ): 'expired' | 'stale' | undefined {
-  const invalidations = memory.invalidations.of(pack.header.scopeId);
+  const { scopeId, entryId, kind, revision } = pack.header;
+  if (
+    kind === 'app-route' &&
+    revision < (memory.publishedRoutes.revisionOf(scopeId, entryId) ?? 0)
+  ) {
+    return 'expired';
+  }
+  const invalidations = memory.invalidations.of(scopeId);
   if (invalidations === undefined) {
     return undefined;
   }
@@ -188,14 +195,27 @@ export function responseInvalidations(
  * sent to Functions. No other request needs to wait for tags on account of this write.
  */
 export function takePublishedRoutes(memory: EdgeMemory, scopeId: string, value: string): void {
-  const atOnce = parsePublishedRoutes(value);
-  if (atOnce === undefined) {
-    memory.invalidations.take(scopeId, undefined, undefined);
-    forgetHeld(memory, scopeId, () => true);
+  const entries = parsePublishedRoutes(value);
+  memory.publishedRoutes.take(scopeId, entries);
+  forgetPublished(memory, scopeId, entries);
+}
+
+/** No scan of unrelated generations where the response names the entries it replaced. */
+function forgetPublished(
+  memory: EdgeMemory,
+  scopeId: string,
+  entries: ReadonlyMap<string, number> | undefined,
+): void {
+  if (entries === undefined) {
+    forgetHeld(memory, scopeId, (pack) => pack.header.kind === 'app-route');
     return;
   }
-  memory.invalidations.takeEach(scopeId, { atOnce, windowed: [] });
-  letGoOfInvalidated(memory, scopeId);
+  for (const [entryId, revision] of entries) {
+    const key = kvGenerationKey(scopeId, entryId);
+    const held = memory.generations.get(key);
+    if (held !== undefined && held.pack.header.revision < revision) memory.generations.delete(key);
+    memory.absentRecords.delete(key);
+  }
 }
 
 /**
@@ -268,8 +288,12 @@ export function transferInvalidations(
   deploymentId: string | undefined,
   scopeId: string,
 ): void {
-  const moved =
-    deploymentId === undefined ? 'none' : memory.invalidations.move(deploymentId, scopeId);
+  if (deploymentId === undefined || deploymentId === scopeId) return;
+  const routes = memory.publishedRoutes.move(deploymentId, scopeId);
+  if (routes !== undefined) {
+    forgetPublished(memory, scopeId, routes.unbounded ? undefined : routes.entries);
+  }
+  const moved = memory.invalidations.move(deploymentId, scopeId);
   if (moved === 'unbounded') {
     forgetHeld(memory, scopeId, () => true);
   } else if (moved === 'bounded') {

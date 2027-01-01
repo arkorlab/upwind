@@ -225,7 +225,7 @@ describe('passthrough before unused pointer reads', () => {
             headers: {
               [INVALIDATED_TAGS_HEADER]: 'posts',
               [INVALIDATED_REVISION_HEADER]: '7',
-              [PUBLISHED_ROUTES_HEADER]: '9:_N_T_%2Ffeed',
+              [PUBLISHED_ROUTES_HEADER]: '9:ent_111111111111111111111',
             },
           }),
         );
@@ -275,7 +275,12 @@ describe('passthrough before unused pointer reads', () => {
 
     const { invalidations } = runtime.memory;
     expect(invalidations.of('scope-of-the-manifest')?.tags.get('posts')).toBe(7);
-    expect(invalidations.of('scope-of-the-manifest')?.tags.get('_N_T_/feed')).toBe(9);
+    const { publishedRoutes } = runtime.memory;
+    const entryId = 'ent_111111111111111111111';
+    expect([
+      publishedRoutes.revisionOf('scope-of-the-manifest', entryId),
+      publishedRoutes.revisionOf(site.pointer.app!.deploymentId, entryId),
+    ]).toStrictEqual([9, undefined]);
     expect(invalidations.responseRevisionOf('scope-of-the-manifest')?.revision).toBe(7);
   });
 

@@ -155,25 +155,27 @@ describe('the headers a response says its invalidations under', () => {
 });
 
 describe('published Route Handlers', () => {
-  it('keeps each revision with the tag of its own route', () => {
+  const feed = 'ent_111111111111111111111';
+  const news = 'ent_111111111111111111112';
+
+  it('keeps each revision with its entry even for a repeated publication', () => {
     const routes = new Map([
-      ['_N_T_/a,b', 7],
-      ['_N_T_/記事:1', 9],
+      [feed, 7],
+      [news, 9],
     ]);
-    expect(parsePublishedRoutes(publishedRoutesValue(routes))).toStrictEqual([
-      { tag: '_N_T_/a,b', revision: 7 },
-      { tag: '_N_T_/記事:1', revision: 9 },
-    ]);
+    const value = publishedRoutesValue(routes);
+    expect(parsePublishedRoutes(value)).toStrictEqual(routes);
+    expect(parsePublishedRoutes(`${value},5:${feed}`)).toStrictEqual(routes);
   });
 
-  it.each(['7:', 'a,b', '7:a,9:%', '7:a,9007199254740992:b'])(
+  it.each(['7:', 'a,b', `7:${feed},9:%`, `7:${feed},9007199254740992:${news}`])(
     'uses no partial bounds for an unreadable receipt %s',
     (value) => {
       expect(parsePublishedRoutes(value)).toBeUndefined();
     },
   );
 
-  it('never applies the latest publication to every tag when a list exceeds the header budget', () => {
+  it('never applies the latest publication to every entry when a list exceeds the header budget', () => {
     const routes = new Map(
       Array.from({ length: 1024 }, (_, index) => [`_N_T_/${String(index)}`, index] as const),
     );

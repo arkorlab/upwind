@@ -12,6 +12,7 @@ import { REGENERATION_MEMORY_TTL_MS } from '../cache/regenerate.ts';
 import { CLAIM_MS } from '../cache/scope-signal.ts';
 import { IsolateBudget, SharedByteLru } from './budget.ts';
 import { InvalidationMemory } from './invalidations.ts';
+import { PublishedRoutes } from './published-routes.ts';
 
 const SECOND_MS = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -282,6 +283,8 @@ export interface EdgeMemory {
    * authority said: what leaves a record from before it to the Function.
    */
   readonly invalidations: InvalidationMemory;
+  /** Static GETs published by a Pages API, separate from any invalidation of their tags. */
+  readonly publishedRoutes: PublishedRoutes;
   /**
    * Where each scope it serves stands, as this isolate last found it (`cache/scope-signal.ts`):
    * what the Functions it hands a request to are told (`SCOPE_REVISION_HEADER`).
@@ -364,6 +367,7 @@ export function createEdgeMemory(now: () => number, options: EdgeMemoryOptions =
     invalidations: new InvalidationMemory(now, undefined, (scopeId) => {
       scopes.delete(scopeId);
     }),
+    publishedRoutes: new PublishedRoutes(now),
     scopes,
     claimedElsewhere: new TtlCache(CLAIM_MS, SCOPES_MAX_ENTRIES, now),
     kvAnswered: new TtlCache(KV_ANSWER_HELD_MS, KV_ANSWERED_MAX_ENTRIES, now),
