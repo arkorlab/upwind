@@ -8,12 +8,62 @@ import type { NextAdapter } from 'next';
 import { noteStart } from './build-notes.ts';
 import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
+import type { AdapterOptions } from './index.ts';
 import { keepMapsThrough } from './kept-maps.ts';
+import { applyConfigPlugins, checkedPlugins, type UpwindPluginContext } from './plugins.ts';
+import { type ProjectConfig, readProjectConfig } from './project-config.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { beginTypeCheck } from './type-check.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
+
+const BUILD = Symbol('upwind.build');
+type TaggedConfig = BuildConfig & { [BUILD]?: symbol };
+
+interface BuildPlugins {
+  modifyConfig(config: TaggedConfig, context: UpwindPluginContext): Promise<void>;
+  takeProject(projectDir: string, config: TaggedConfig): Promise<ProjectConfig>;
+}
+
+/**
+ * Next.js can copy its config between hooks. Its cloneObject preserves symbol keys, which never
+ * reach JSON. Pass only an identity through the copy so overlapping builds of the same project
+ * keep their own settings and an abandoned build can be collected without onBuildComplete.
+ */
+export function buildPlugins(options: AdapterOptions): BuildPlugins {
+  const adapterPlugins = checkedPlugins(options.plugins);
+  const projects = new WeakMap<symbol, { projectDir: string; project: ProjectConfig }>();
+  return {
+    async modifyConfig(config, context) {
+      const { phase, projectDir } = context;
+      const project =
+        phase === 'phase-production-build'
+          ? await readProjectConfig(projectDir, options.hostConfigFiles)
+          : undefined;
+      const plugins =
+        project?.plugins === undefined ? adapterPlugins : [...adapterPlugins, ...project.plugins];
+      if (plugins.length > 0) await applyConfigPlugins(plugins, config, context);
+      if (project !== undefined) {
+        const id = Symbol('project config');
+        config[BUILD] = id;
+        projects.set(id, { projectDir, project });
+      }
+    },
+    async takeProject(projectDir, config) {
+      const id = config[BUILD];
+      if (id !== undefined) {
+        const saved = projects.get(id);
+        if (saved?.projectDir === projectDir) {
+          projects.delete(id);
+          return saved.project;
+        }
+      }
+      // A caller can also hand a completed build straight to the adapter.
+      return readProjectConfig(projectDir, options.hostConfigFiles);
+    },
+  };
+}
 
 export function configureBunWorkers(config: BuildConfig, projectDir: string): void {
   if (process.versions['bun'] === undefined) return;

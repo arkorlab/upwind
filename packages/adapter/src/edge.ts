@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { type InputOptions, type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
-import { buildPaths, type BuildPaths } from './build-paths.ts';
+import { buildPaths, type BuildPaths, realPath } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
 import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
@@ -15,6 +15,7 @@ import { edgeProcessPlugin } from './edge-process.ts';
 import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
+import { workerServerFiles } from './manifests.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
 import { namesDeclaration } from './stray-declarations.ts';
@@ -216,11 +217,22 @@ function instrumentationLoader(input: EdgeInstrumentation): string[] {
   ];
 }
 
+/** Next.js publishes the edge runtime's copy of the server manifest as a JavaScript chunk. */
+function workerManifestPlugin(distDir: string): Plugin {
+  const file = realPath(path.join(distDir, 'required-server-files.js'));
+  return {
+    name: 'upwind-worker-server-files',
+    transform: {
+      filter: { id: /required-server-files\.js$/u },
+      handler: (source, id) => (id === file ? workerServerFiles(source, 'script') : undefined),
+    },
+  };
+}
+
 /**
  * How the edge bundle is built. The Turbopack output it carries is self-contained — every
- * dependency is already inlined for the edge target — so the only plugin is the one that reports
- * what is left to the Function's own resolver, for the audit to judge. Whatever Rolldown cannot
- * resolve is reported the same way.
+ * dependency is already inlined for the edge target. Report what is left to the Function's own
+ * resolver for the audit to judge. Whatever Rolldown cannot resolve is reported the same way.
  */
 export function edgeBundleOptions(
   projectDir: string,
@@ -230,6 +242,7 @@ export function edgeBundleOptions(
   settings: {
     readonly sourceMaps?: { readonly kept?: KeptMaps | undefined } | undefined;
     readonly hostInstrumentation?: boolean;
+    readonly workerDistDir?: string | undefined;
     /** The files Next.js built for the edge runtime, which read its `process` (`edge-process.ts`). */
     readonly chunks?: readonly string[];
     /** Takes the WebAssembly out of the code (`embedded-wasm.ts`). */
@@ -262,6 +275,9 @@ export function edgeBundleOptions(
       // `sourceMapsPlugin` for why order matters where one does.
       ...(settings.sourceMaps === undefined ? [] : [sourceMapsPlugin(settings.sourceMaps.kept)]),
       ...(settings.embeddedWasm === undefined ? [] : [settings.embeddedWasm]),
+      ...(settings.workerDistDir === undefined
+        ? []
+        : [workerManifestPlugin(settings.workerDistDir)]),
       // Turbopack writes an edge entry's chunks as it writes the app's (`const-export-setters.ts`).
       constExportSettersPlugin(),
       // These two last: the first reprints a chunk it rewrites, which the plugins above match by the
@@ -288,6 +304,7 @@ export function edgeBundleOptions(
 
 export interface BundleEdgeInput {
   readonly kind: string;
+  readonly nodeContainer?: boolean;
   readonly projectDir: string;
   readonly distDir: string;
   readonly workDir: string;
@@ -359,6 +376,7 @@ export async function bundleEdge(
         noteImporter(externals, specifier, importer);
       },
       {
+        workerDistDir: input.nodeContainer === true ? undefined : input.distDir,
         ...(input.wasm !== undefined && {
           embeddedWasm: embeddedWasmPlugin((module) => {
             embedded.push(module);

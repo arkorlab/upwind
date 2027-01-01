@@ -17,6 +17,7 @@ import * as z from '@stayingupwind/core/schema';
 import { parse as parseJsonc, type ParseError, printParseErrorCode } from 'jsonc-parser';
 
 import { exists } from './fs.ts';
+import { checkedPlugins, type UpwindPlugin } from './plugins.ts';
 
 /**
  * What a project declares about its deployment beyond `next.config`.
@@ -82,6 +83,7 @@ export type ProjectSplit =
 export interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory; for messages. */
   readonly file: string | undefined;
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   readonly crons: readonly CronJob[];
   /**
    * How many cron jobs a `vercel.json` beside `file` declares, where `file` says nothing of `crons`:
@@ -309,6 +311,9 @@ export type DeployConfig = z.infer<typeof deploySchema>;
 
 const upwindConfigSchema = projectConfigSchema
   .extend({
+    // Keep the original objects for checkedPlugins. A schema copying just the known fields
+    // would discard a plugin's state and any methods on its prototype.
+    plugins: z.unknown().optional(),
     rootRewriteHint: rootRewriteHintSchema.optional(),
     documentRewriteHint: documentRewriteHintSchema.optional(),
     documentRewriteHints: documentRewriteHintsSchema.optional(),
@@ -336,7 +341,10 @@ const upwindConfigSchema = projectConfigSchema
  * `test/published-types.ts` holds to this one. The generic `project-config` subpath declares its
  * file reader API separately, without the adapter's configuration schema.
  */
-export type UpwindConfig = z.input<typeof upwindConfigSchema>;
+export interface UpwindConfig extends Omit<z.input<typeof upwindConfigSchema>, 'plugins'> {
+  /** Run in order after the adapter's plugins, before Next.js compiles the production build. */
+  plugins?: readonly UpwindPlugin[] | undefined;
+}
 
 function configError(file: string, detail: string): Error {
   return new Error(`@stayingupwind/adapter: ${file}: ${detail}`);
@@ -547,10 +555,11 @@ export async function readProjectConfig(
     throw configError(file, describeIssues(parsed.error));
   }
   const split = parsed.data.functions?.split;
-  const { deploy } = parsed.data;
+  const { deploy, plugins } = parsed.data;
   const cronsNotRead = parsed.data.crons === undefined ? await vercelCrons(projectDir) : 0;
   return {
     file,
+    ...(plugins !== undefined && { plugins: checkedPlugins(plugins, file) }),
     crons: parsed.data.crons ?? [],
     ...(cronsNotRead > 0 && { cronsNotRead }),
     ...rewriteHintsOf(parsed.data),

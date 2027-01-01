@@ -297,6 +297,7 @@ export async function addNodeEdge(files: NodeArtifactFiles, work: string): Promi
   }
   const edge = await bundleEdge({
     kind: 'node-edge',
+    nodeContainer: true,
     projectDir: files.input.projectDir,
     distDir: files.input.patch.distDir,
     workDir: work,

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { compileFunction, runInNewContext } from 'node:vm';
 
 import { buildPaths, type BuildPaths } from './build-paths.ts';
+import { jsLiteral } from './codegen.ts';
 import { evaluatesInFunction } from './patches/load-manifest.ts';
 
 /**
@@ -15,12 +16,44 @@ import { evaluatesInFunction } from './patches/load-manifest.ts';
 export interface TextModule {
   readonly name: string;
   readonly contents: string;
+  /** Node Containers need the original bytes where the Worker can omit compiler settings. */
+  readonly workerContents?: string | undefined;
   /**
    * For a route's own manifest, the file it was made from; none for a manifest every route reads.
    * The trace of the route whose module reads it names that file, which is how a build that splits
    * its routes across Functions gives it to the Function holding that route alone (`split.ts`).
    */
   readonly routeFile?: string | undefined;
+}
+
+const SERVER_FILES_ASSIGNMENT = 'self.__SERVER_FILES_MANIFEST=';
+
+/**
+ * Next.js writes its full config to both server manifests unless it filters it for runtime use
+ * (`getNextConfigRuntime`). A plugin's loaders and package list can dwarf the rest of the file.
+ * Leave those compiler inputs out of the JSON a Worker parses and the script its edge routes load.
+ */
+export function workerServerFiles(source: string, format: 'script' | 'json'): string | undefined {
+  type ServerFiles = Parameters<typeof jsLiteral>[0] & {
+    config?: { transpilePackages?: unknown; turbopack?: { rules?: unknown } };
+  };
+  const script = format === 'script';
+  if (script && !source.startsWith(SERVER_FILES_ASSIGNMENT)) return undefined;
+  const json = script ? source.slice(SERVER_FILES_ASSIGNMENT.length) : source;
+  let manifest: ServerFiles | null;
+  try {
+    manifest = JSON.parse(json) as ServerFiles | null;
+  } catch {
+    // A different script format is still Next.js's to load; never evaluate it here.
+    return undefined;
+  }
+  const config = manifest?.config;
+  if (config?.transpilePackages === undefined && config?.turbopack?.rules === undefined) {
+    return undefined;
+  }
+  delete config.transpilePackages;
+  delete config.turbopack?.rules;
+  return script ? SERVER_FILES_ASSIGNMENT + jsLiteral(manifest) : JSON.stringify(manifest);
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -239,8 +272,12 @@ export async function collectManifests(
   }
   files.push(...(await jsonFilesIn(distDir)), ...(await jsonFilesIn(path.join(distDir, 'server'))));
   const modules: TextModule[] = [];
+  const serverFiles = path.join(distDir, 'required-server-files.json');
   for (const file of files) {
-    modules.push({ name: moduleName(paths, file), contents: await readFile(file, 'utf8') });
+    const name = moduleName(paths, file);
+    const contents = await readFile(file, 'utf8');
+    const workerContents = file === serverFiles ? workerServerFiles(contents, 'json') : undefined;
+    modules.push({ name, contents, ...(workerContents !== undefined && { workerContents }) });
   }
   const routeDirs = ['app', 'pages', 'manifests'].map((dir) => path.join(distDir, 'server', dir));
   for (const routeDir of routeDirs) {
