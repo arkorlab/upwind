@@ -57,6 +57,17 @@ describe('the implicit identities a regeneration supplies beside captured tags',
     expect(tags).not.toContain(`_N_T_/products/[id]/${leaf}`);
   });
 
+  it('does not invent the public layout for a page owned by a parallel slot', () => {
+    const tags = generationTagValues(
+      { kind: 'app-page', route: ROUTE, pathname: '/blog/hello' },
+      rendered('_N_T_/@latest/blog/[slug]/page'),
+      ENTRY_ID,
+    );
+    expect(tags).toContain('_N_T_/@latest/blog/layout');
+    expect(tags).toContain('_N_T_/blog/hello');
+    expect(tags).not.toContain('_N_T_/blog/layout');
+  });
+
   it.each([
     { route: ROUTE, pathname: '/blog/[literal]' },
     { route: ROUTE, pathname: '/en/blog/[literal]' },

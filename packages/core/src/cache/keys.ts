@@ -226,14 +226,23 @@ export function appPathFor(
   // the source path in its page or route tag, including at regeneration.
   if (recorded === undefined) return path;
   for (const tag of recorded) {
-    if (!tag.startsWith(IMPLICIT_TAG_PREFIX) || !tag.endsWith(leaf) || !tag.includes('/('))
-      continue;
+    if (!tag.endsWith(leaf) || !tag.startsWith(IMPLICIT_TAG_PREFIX)) continue;
+    if (!tag.includes('/(') && !tag.includes('/@')) continue;
     const source = tag.slice(IMPLICIT_TAG_PREFIX.length);
-    const visible = source
-      .split('/')
-      .filter((part) => !(part.startsWith('(') && part.endsWith(')')))
-      .join('/');
-    if (visible === path) return source;
+    if (visibleAppPath(source) === path) return source;
+  }
+  return path;
+}
+
+/** As in Next.js normalizeAppPath, omit groups and slots but keep an interception marker
+ * attached to a segment. A modal's `(.)photo` and the ordinary `photo` page are different
+ * entries. Keep the leaf here as well, to match only a tag of the right kind. */
+function visibleAppPath(source: string): string {
+  let path = '';
+  for (const part of source.split('/')) {
+    if (part === '' || part.startsWith('@') || (part.startsWith('(') && part.endsWith(')')))
+      continue;
+    path += `/${part}`;
   }
   return path;
 }

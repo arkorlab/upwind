@@ -142,6 +142,14 @@ describe('tags', () => {
     expect(appPathFor('app-page', '/', ['_N_T_/(shop)/page'])).toBe('/(shop)/page');
   });
 
+  it('omits parallel slots for matching while keeping an intercepted page distinct', () => {
+    const modal = '/(gallery)/feed/@modal/(.)photo/[id]/page';
+    const tags = [`_N_T_${modal}`, '_N_T_/@stats/feed/page'];
+    expect(appPathFor('app-page', '/feed', tags)).toBe('/@stats/feed/page');
+    expect(appPathFor('app-page', '/feed/(.)photo/[id]', tags)).toBe(modal);
+    expect(appPathFor('app-page', '/feed/photo/[id]', tags)).toBe('/feed/photo/[id]/page');
+  });
+
   it('reads a cache tags header in order, once each', () => {
     expect(parseCacheTagsHeader('posts, _N_T_/layout,,posts , post:1')).toStrictEqual([
       'posts',
