@@ -1,7 +1,7 @@
 import { createId } from '@stayingupwind/core/util';
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { limitsOf, parseVars } from '../src/env.ts';
 import { createLogger } from '../src/logger.ts';
@@ -9,6 +9,7 @@ import {
   CONTROL_FENCE_LIFETIME_MS,
   controlFenceSweepPending,
   controlFenceTag,
+  expireControlFences,
   queueControlFence,
   readControlFenceFloor,
 } from '../src/scope/control-fences.ts';
@@ -109,6 +110,24 @@ function standing(sql: SqlStorage, now: number) {
 }
 
 describe('the next retention alarm while projected control fences expire', () => {
+  it('keeps the sweep clock without joining projections in a scope with no fences', async () => {
+    const result = await inScope(({ sql }) => {
+      const calls = vi.spyOn(sql, 'exec');
+      try {
+        expireControlFences(sql, NOW);
+        const pending = controlFenceSweepPending(sql);
+        return {
+          pending,
+          clock: readMeta(sql, 'control_tag_fence_sweep_clock'),
+          joins: calls.mock.calls.filter(([query]) => /JOIN meta/iu.test(query)).length,
+        };
+      } finally {
+        calls.mockRestore();
+      }
+    });
+    expect(result).toStrictEqual({ pending: false, clock: String(NOW), joins: 0 });
+  });
+
   it('returns within a second for the expired projected fence beyond one sweep page', async () => {
     const result = await inScope(async (run) => {
       addExpired(run.sql);

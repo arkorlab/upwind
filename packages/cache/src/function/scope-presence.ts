@@ -5,12 +5,14 @@ import {
 } from '@stayingupwind/host/cache';
 import type { AttemptRequest } from '@stayingupwind/runtime/cache-host';
 
-const SURVEY_INTERVAL_MS = 5000;
+// On a busy scope ask a little before the default five-second hold
+// expires. Replacing a valid list with an unanswered request would put
+// the next GET back on KV. Each list still expires from its own start.
+const SURVEY_INTERVAL_MS = 4000;
 
 interface Survey {
   readonly observed: number;
   readonly known: Set<string>;
-  complete: boolean;
 }
 
 /**
@@ -22,6 +24,18 @@ interface Survey {
 export class ScopePresence {
   #next = 0;
   #survey: Survey | undefined;
+  #pending: Survey | undefined;
+
+  // A grant or a consumed absence must be remembered by both lists
+  // while one replaces the other. Neither can grow past the budget.
+  #include(suffix: string): void {
+    const held = this.#survey;
+    const pending = this.#pending;
+    if (held !== undefined && held.known.add(suffix).size >= MAX_ENTRY_SUFFIXES)
+      this.#survey = undefined;
+    if (pending !== undefined && pending.known.add(suffix).size >= MAX_ENTRY_SUFFIXES)
+      this.#pending = undefined;
+  }
 
   ask(request: AttemptRequest): Survey | undefined {
     if (
@@ -33,33 +47,26 @@ export class ScopePresence {
     const observed = performance.now();
     if (observed < this.#next) return undefined;
     this.#next = observed + SURVEY_INTERVAL_MS;
-    this.#survey = { observed, known: new Set(), complete: false };
-    return this.#survey;
+    this.#pending = { observed, known: new Set() };
+    return this.#pending;
   }
 
   note(answer: StartAttemptResponse, requested: Survey | undefined): void {
-    const current = this.#survey;
-    if (current === undefined) return;
     const suffix = answer.entryId.slice(-ENTRY_SUFFIX_LENGTH);
-    current.known.add(suffix);
-    if (
-      current === requested &&
-      answer.kind === 'leased' &&
-      answer.entrySuffixes?.includes(suffix) === true
-    ) {
-      for (const id of answer.entrySuffixes) current.known.add(id);
-      current.complete = true;
-    }
-    if (current.known.size >= MAX_ENTRY_SUFFIXES) this.#survey = undefined;
+    this.#include(suffix);
+    if (requested === undefined || requested !== this.#pending) return;
+    this.#pending = undefined;
+    if (answer.kind !== 'leased' || answer.entrySuffixes?.includes(suffix) !== true) return;
+    for (const id of answer.entrySuffixes) requested.known.add(id);
+    this.#survey = requested.known.size >= MAX_ENTRY_SUFFIXES ? undefined : requested;
   }
 
   absent(entryId: string, holdMs: number): boolean {
     const current = this.#survey;
-    if (current?.complete !== true || performance.now() - current.observed >= holdMs) return false;
+    if (current === undefined || performance.now() - current.observed >= holdMs) return false;
     const suffix = entryId.slice(-ENTRY_SUFFIX_LENGTH);
     if (current.known.has(suffix)) return false;
-    current.known.add(suffix);
-    if (current.known.size >= MAX_ENTRY_SUFFIXES) this.#survey = undefined;
+    this.#include(suffix);
     return true;
   }
 }

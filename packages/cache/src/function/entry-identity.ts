@@ -12,7 +12,8 @@ import { formatId, ID_PAYLOAD_BITS } from '@stayingupwind/core/util';
 const BINARY_RADIX = 2n;
 const ID_MODULUS = BINARY_RADIX ** BigInt(ID_PAYLOAD_BITS);
 
-function digestOf(text: string): string {
+/** The same UTF-8 SHA-256 as core, without an async step before a local read. */
+export function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 

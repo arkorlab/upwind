@@ -1,7 +1,7 @@
-import { sha256HexOfText } from '@stayingupwind/core/artifact';
 import { readBoundedBody, releaseStream } from '@stayingupwind/core/util';
 
 import { cacheStorage, type FunctionCacheNaming, turnsOfRequest, within } from './artifacts.ts';
+import { digestOf } from './entry-identity.ts';
 import type { ReadBudget } from './read-budget.ts';
 
 /**
@@ -188,8 +188,8 @@ export class RecordCopies {
     this.#budget = budget;
   }
 
-  async #keyOf(entryId: string): Promise<string> {
-    const secret = await sha256HexOfText(`${this.#token}|record|${entryId}`);
+  #keyOf(entryId: string): string {
+    const secret = digestOf(`${this.#token}|record|${entryId}`);
     return `${this.#naming.copyKeyOrigin}/records/${encodeURIComponent(this.#scopeId)}/${secret}`;
   }
 
@@ -213,7 +213,7 @@ export class RecordCopies {
     try {
       const turn = turns === undefined || (await turns.take(RECORD_COPY_TURN_MS));
       try {
-        const key = await this.#keyOf(entryId);
+        const key = this.#keyOf(entryId);
         const cache = await this.#storage.open(this.#naming.copyCache);
         const standing = await standingOf(cache, key);
         const record = turn ? change.record : undefined;
@@ -265,7 +265,7 @@ export class RecordCopies {
       return undefined;
     }
     try {
-      const key = await this.#keyOf(entryId);
+      const key = this.#keyOf(entryId);
       const cache = await this.#storage.open(this.#naming.copyCache);
       return (await cache.match(key)) ?? null;
     } finally {

@@ -1,8 +1,9 @@
+import { sha256HexOfText } from '@stayingupwind/core/artifact';
 import { deriveEntry, type EntryDescriptor } from '@stayingupwind/core/cache';
 import { MAX_DATA_KEY_LENGTH } from '@stayingupwind/host/cache';
 import { describe, expect, it } from 'vitest';
 
-import { requestedEntryId } from '../src/function/entry-identity.ts';
+import { digestOf, requestedEntryId } from '../src/function/entry-identity.ts';
 
 const DESCRIPTORS: readonly EntryDescriptor[] = [
   { kind: 'app-page', route: '/articles/[slug]', pathname: '/articles/a/' },
@@ -16,6 +17,11 @@ const DESCRIPTORS: readonly EntryDescriptor[] = [
 ];
 
 describe('the synchronous identity of a requested entry', () => {
+  it('keeps the same record copy key as the asynchronous digest', async () => {
+    const key = 'test-scope|record|entry';
+    expect(digestOf(key)).toBe(await sha256HexOfText(key));
+  });
+
   describe.each([
     { name: 'ascii', scope: 'scope_ascii' },
     { name: 'Unicode', scope: 'scope_日本語' },

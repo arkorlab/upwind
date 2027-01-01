@@ -1,5 +1,5 @@
 import { MAX_ENTRY_SUFFIXES, type StartAttemptResponse } from '@stayingupwind/host/cache';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ScopePresence } from '../src/function/scope-presence.ts';
 
@@ -22,6 +22,46 @@ function grant(entryId: string, entrySuffixes?: string[]): StartAttemptResponse 
 }
 
 describe('recent scope entries on GET misses', () => {
+  it('refreshes during the hold without extending it or forgetting concurrent grants', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      presence.note(grant('first', ['rst']), presence.ask(miss));
+      time.mockReturnValue(4200);
+      const next = presence.ask(miss);
+      expect(next).toBeDefined();
+      expect(presence.absent('unseen', 5000)).toBe(true);
+      presence.note(grant('another'), undefined);
+      expect(presence.absent('another', 5000)).toBe(false);
+      time.mockReturnValue(5000);
+      expect(presence.absent('new', 5000)).toBe(false);
+      presence.note(grant('second', ['ond', 'rst']), next);
+      expect(presence.absent('unseen', 5000)).toBe(false);
+      expect(presence.absent('another', 5000)).toBe(false);
+      expect(presence.absent('new', 5000)).toBe(true);
+      time.mockReturnValue(9200);
+      expect(presence.absent('late', 5000)).toBe(false);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('remembers a late grant without letting its older list replace the new one', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      const older = presence.ask(miss);
+      time.mockReturnValue(4100);
+      presence.note(grant('second', ['ond', 'new']), presence.ask(miss));
+      presence.note(grant('first', ['rst']), older);
+      expect(presence.absent('first', 5000)).toBe(false);
+      expect(presence.absent('new', 5000)).toBe(false);
+      expect(presence.absent('other', 5000)).toBe(true);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
   it('only asks for a first GET, and does not trust a partial or missing answer', () => {
     for (const answer of [grant('first'), grant('first', ['old'])]) {
       const presence = new ScopePresence();
