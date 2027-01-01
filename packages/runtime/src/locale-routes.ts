@@ -9,7 +9,7 @@ import { type Route, routedPathsUnder } from '@stayingupwind/core/bundle';
 import { isImageOptimizerName } from '@stayingupwind/core/images';
 import { keepsSpelledLocales } from '@stayingupwind/core/next';
 
-import { defaultLocaleAt, localizedDataUrl, type RoutingI18n } from './data-locale.ts';
+import { defaultLocaleAt, localizedDataUrl, routingI18n, type RoutingI18n } from './data-locale.ts';
 import {
   type AppReading,
   documentsOf,
@@ -28,7 +28,7 @@ import {
 } from './name-spellings.ts';
 import { capturesOf } from './route-captures.ts';
 import { EXTERNAL, redirects } from './routing-routes.ts';
-import { landedRoute, pathnamesFor, routingI18n, type RoutingTables } from './routing.ts';
+import { landedRoute, pathnamesFor, type RoutingTables } from './routing.ts';
 import type { Store } from './store.ts';
 
 /**

@@ -4,6 +4,7 @@ import { Writable } from 'node:stream';
 
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
+import type { NodeHandler } from '../src/app-module.ts';
 import { InvalidatedTags, RequestWrites, withRequestContext } from '../src/cache/context.ts';
 import { entryFor, nodeHandlerOf } from '../src/entries.ts';
 import { failureAnswer, render404 } from '../src/error-pages.ts';
@@ -201,6 +202,105 @@ describe('an edge not-found copied into an active Node response', () => {
     expect(response.statusCode).toBe(307);
     expect(response.headers.get('location')).toBe('/moved');
     expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a Pages Router render ending in notFound', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  const config = { basePath: '/docs', i18n: { defaultLocale: 'en', locales: ['en', 'ja'] } };
+  const english = { sha256: 'en', contentType: 'text/html' };
+  const japanese = { sha256: 'ja', contentType: 'text/html' };
+
+  it.each([
+    ['/ja/guide/retired', 'ja'],
+    ['/JA/guide/retired', 'ja'],
+    ['/ja?item=tea', 'ja'],
+    ['/ja#guide', 'ja'],
+    ['/guide/retired', 'en'],
+  ])(
+    'serves the document for the locale of %s after Next.js stripped it from req.url',
+    async (path, locale) => {
+      const readBlob = vi.fn((key: string) => new TextEncoder().encode(key));
+      vi.mocked(getStore).mockReturnValue({
+        manifest: { config, entrypoints: [] },
+        staticFiles: new Map([['/docs/404', { blob: english }]]),
+        prerendersByPathname: new Map([
+          ['/docs/en/404', { body: english }],
+          ['/docs/ja/404', { body: japanese }],
+        ]),
+        readBlob,
+      } as unknown as Store);
+      const missing = new CapturedResponse();
+      await requestRender(
+        (req, res) => render404(req, res, { path, pathname: '/guide/retired' }),
+        missing,
+      );
+
+      expect(missing.statusCode).toBe(404);
+      expect(missing.chunks).toStrictEqual([locale]);
+      expect(readBlob).toHaveBeenCalledExactlyOnceWith(locale);
+      expect(nodeHandlerOf).not.toHaveBeenCalled();
+    },
+  );
+
+  it('uses the domain default for a page with no locale in its path', async () => {
+    const i18n = {
+      ...config.i18n,
+      domains: [{ domain: 'app.test', defaultLocale: 'ja' }],
+    };
+    vi.mocked(getStore).mockReturnValue({
+      manifest: { config: { ...config, i18n }, entrypoints: [] },
+      staticFiles: new Map([
+        ['/docs/en/404', { blob: english }],
+        ['/docs/ja/404', { blob: japanese }],
+      ]),
+      prerendersByPathname: new Map(),
+      readBlob: (key: string) => new TextEncoder().encode(key),
+    } as unknown as Store);
+
+    const missing = new CapturedResponse();
+    await requestRender((req, res) => render404(req, res, { path: '/missing' }), missing);
+
+    expect(missing.chunks).toStrictEqual(['ja']);
+  });
+
+  it('uses a localized static file and falls back to the shared one when absent', async () => {
+    vi.mocked(getStore).mockReturnValue({
+      manifest: { config, entrypoints: [] },
+      staticFiles: new Map([
+        ['/docs/404', { blob: english }],
+        ['/docs/ja/404', { blob: japanese }],
+      ]),
+      prerendersByPathname: new Map(),
+      readBlob: (key: string) => new TextEncoder().encode(key),
+    } as unknown as Store);
+    for (const locale of ['ja', 'en']) {
+      const missing = new CapturedResponse();
+      await requestRender(
+        (req, res) => render404(req, res, { path: `/${locale}/missing` }),
+        missing,
+      );
+
+      expect(missing.chunks).toStrictEqual([locale]);
+    }
+  });
+
+  it('gives the locale back to the renderer when the page is dynamic', async () => {
+    vi.mocked(getStore).mockReturnValue({
+      manifest: { config, entrypoints: [] },
+      staticFiles: new Map(),
+      prerendersByPathname: new Map(),
+    } as unknown as Store);
+    const renderPage = vi.fn<NodeHandler>().mockResolvedValue(undefined);
+    vi.mocked(nodeHandlerOf).mockResolvedValue(renderPage);
+    await requestRender(
+      (req, res) => render404(req, res, { path: '/ja/guide/retired' }),
+      new CapturedResponse(),
+    );
+
+    expect(renderPage).toHaveBeenCalledTimes(1);
+    expect(renderPage.mock.calls[0]?.[2].requestMeta).toMatchObject({ locale: 'ja' });
   });
 });
 

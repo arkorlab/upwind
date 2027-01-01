@@ -21,6 +21,7 @@ export interface RuntimeBundleInput {
   /** The Function's own name, which a request for another Function's route is told apart by (`placement.ts`). */
   readonly name: string;
   readonly workflowSdk: boolean;
+  readonly edgePagesHeaders?: boolean | undefined;
   readonly goRoutes?: boolean | undefined;
   readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -103,6 +104,7 @@ function bundleOptions(input: RuntimeBundleInput): BundleOptions {
         __ARKOR_BUNDLE_ROOT__: '"/bundle"',
         // A build without the Workflow SDK leaves the runtime's part for it out entirely.
         __ARKOR_WORKFLOW_SDK__: jsLiteral(input.workflowSdk),
+        __UPWIND_EDGE_PAGES_HEADERS__: jsLiteral(input.edgePagesHeaders === true),
         // CommonJS conveniences that `@next/routing`'s build references at module scope.
         __dirname: '"/bundle"',
         __filename: jsLiteral(`/bundle/${input.moduleName}`),
@@ -184,6 +186,7 @@ function keptBundle(input: RuntimeBundleInput, distDir: string): KeptBundle<stri
       moduleName: input.moduleName,
       kind: input.kind,
       workflowSdk: input.workflowSdk,
+      edgePagesHeaders: input.edgePagesHeaders,
       goRoutes: input.goRoutes,
       pythonRoutes: input.pythonRoutes,
       rustStatusFiles: input.rustStatusFiles,

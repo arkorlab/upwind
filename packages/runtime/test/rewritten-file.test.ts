@@ -1,4 +1,11 @@
 import type { StaticFile } from '@stayingupwind/core/bundle';
+import {
+  HEADER_RULES_AFTER_HEADER,
+  HEADER_RULES_JUDGED_HEADER,
+  HEADER_RULES_LEFT_HEADER,
+  MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
@@ -79,11 +86,15 @@ function deployment(listed: readonly StaticFile[]): Store {
 }
 
 /** Asks for the file by the rewrite's source, of a host that keeps `bytes` of it. */
-function ask(method: string, bytes: Uint8Array | undefined): Promise<Response> {
+function ask(
+  method: string,
+  bytes: Uint8Array | undefined,
+  headers: HeadersInit = {},
+): Promise<Response> {
   return handleRequest({
     app,
     edge: { entries: {} },
-    request: new Request('https://app.test/latest?guide=1', { method }),
+    request: new Request('https://app.test/latest?guide=1', { method, headers }),
     blobs: () => Promise.resolve(bytes),
     waitUntil: () => {
       /* No work is scheduled. */
@@ -118,6 +129,74 @@ describe('a rewrite to a file the Function does not carry', () => {
     await expect(ask('POST', bytes)).resolves.toMatchObject({ status: 405 });
 
     expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ 'if-match': '"edition"' }, 200, 'pdf'],
+    [{ 'if-none-match': '"edition"' }, 304, ''],
+    [{ 'if-range': '"edition"', range: 'bytes=1-' }, 206, 'df'],
+    [{ 'if-range': '"old"', range: 'bytes=1-' }, 200, 'pdf'],
+  ] as const)('uses the ETag the edge middleware set for %o', async (conditions, status, body) => {
+    const response = await ask('GET', bytes, {
+      [MIDDLEWARE_DONE_HEADER]: '1',
+      [MIDDLEWARE_ETAG_HEADER]: '1',
+      etag: '"edition"',
+      ...conditions,
+    });
+    expect(response.status).toBe(status);
+    expect(response.headers.get('etag')).toBe('"edition"');
+    await expect(response.text()).resolves.toBe(body);
+  });
+
+  it.each([{ [MIDDLEWARE_DONE_HEADER]: '1' }, { [MIDDLEWARE_ETAG_HEADER]: '1' }])(
+    'does not take a request ETag as the response tag with only %o',
+    async (marker) => {
+      const response = await ask('GET', bytes, {
+        ...marker,
+        etag: '"edition"',
+        'if-match': '"edition"',
+      });
+      expect(response.status).toBe(412);
+      expect(response.headers.get('etag')).toBe(`"${MANUAL.blob.sha256}"`);
+    },
+  );
+
+  it.each([
+    [{ range: 'bytes=3-' }, 416, 'cache-control', 'private, no-store'],
+    [{ 'if-match': '"old"' }, 412, 'cache-control', 'private, no-store'],
+    [{ range: 'bytes=1-' }, 206, '', 'public, max-age=0, must-revalidate'],
+    [{ 'if-match': '*' }, 200, '', 'public, max-age=0, must-revalidate'],
+  ] as const)(
+    'keeps only a refusal’s cache policy over deferred rules for %o',
+    async (conditions, status, later, policy) => {
+      const response = await ask('GET', bytes, {
+        [MIDDLEWARE_DONE_HEADER]: '1',
+        [HEADER_RULES_JUDGED_HEADER]: '1',
+        ...conditions,
+      });
+      expect(response.status).toBe(status);
+      expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
+      expect(response.headers.get(HEADER_RULES_AFTER_HEADER)).toBe(later);
+      expect(response.headers.get('cache-control')).toBe(policy);
+    },
+  );
+
+  it.each([
+    [{ 'x-edition': 'new' }, 'x-edition,cache-control'],
+    [{ 'x-edition': 'new', 'cache-control': 'public, max-age=60' }, 'cache-control,x-edition'],
+  ] as const)('preserves the later fields beside the refusal with %o', async (headers, later) => {
+    const store = deployment([MANUAL]);
+    store.manifest.routing.onMatch = [{ sourceRegex: '^/manual[.]pdf$', headers }];
+    vi.mocked(getStore).mockReturnValue(store);
+    const response = await ask('GET', bytes, {
+      [MIDDLEWARE_DONE_HEADER]: '1',
+      [HEADER_RULES_JUDGED_HEADER]: '1',
+      range: 'bytes=3-',
+    });
+    expect(response.status).toBe(416);
+    expect(response.headers.get(HEADER_RULES_AFTER_HEADER)).toBe(later);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('x-edition')).toBe('new');
   });
 
   it('is not found where the host has no bytes of it', async () => {

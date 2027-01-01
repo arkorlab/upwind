@@ -136,6 +136,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.glb': 'model/gltf-binary',
   '.usdz': 'model/vnd.usdz+zip',
   '.mp4': 'video/mp4',
+  '.m3u8': 'application/vnd.apple.mpegurl',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
   '.mkv': 'video/matroska',

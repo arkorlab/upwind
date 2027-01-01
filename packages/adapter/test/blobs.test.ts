@@ -5,7 +5,13 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { BlobStore } from '../src/blobs.ts';
+import { BlobStore, contentTypeFor } from '../src/blobs.ts';
+
+describe('playlist content types', () => {
+  it.each(['channel.m3u8', 'live/stream.M3U8'])('serves %s as an HLS playlist', (filename) => {
+    expect(contentTypeFor(filename)).toBe('application/vnd.apple.mpegurl');
+  });
+});
 
 describe('blob store file inputs', () => {
   let dir: string;

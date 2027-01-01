@@ -1,6 +1,7 @@
 import {
   HEADER_RULES_JUDGED_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   ORIGINAL_URL_HEADER,
   PLATFORM_REQUEST_HEADERS,
@@ -40,6 +41,13 @@ export function stripPlatformHeaders(headers: Headers): Headers {
     out.delete(name);
   }
   return out;
+}
+
+/** The response tag the edge will set, when a file must be judged against it before any read. */
+export function edgeMiddlewareHeaders(headers: Headers): Headers | undefined {
+  if (headers.get(MIDDLEWARE_ETAG_HEADER) !== '1') return undefined;
+  const etag = headers.get('etag');
+  return etag === null ? undefined : new Headers({ etag });
 }
 
 /** A status a rewrite takes from its middleware: one a response can be made with, other than 200. */

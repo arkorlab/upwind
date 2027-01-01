@@ -7,7 +7,7 @@
  * same way — one shape for the router to read, whichever of the two it is.
  */
 
-const NOT_FOUND_DATA = '{"notFound":true}';
+export const NOT_FOUND_DATA = '{"notFound":true}';
 const HTTP_NOT_FOUND = 404;
 
 export function notFoundData(): Response {

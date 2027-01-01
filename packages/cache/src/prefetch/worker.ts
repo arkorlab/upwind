@@ -37,7 +37,11 @@ import { recordPrefetchAudit } from './audit.ts';
 
 /** What a sha256 looks like written down; anything else is not a key this Worker will build. */
 const SHA256 = /^[0-9a-f]{64}$/u;
+const HTTP_PARTIAL_CONTENT = 206;
 const HTTP_NOT_FOUND = 404;
+const HTTP_RANGE_NOT_SATISFIABLE = 416;
+/** The Function resolves suffixes, open ends and If-Range against its manifest before asking. */
+const CLOSED_RANGE = /^bytes=(?<start>\d+)-(?<end>\d+)$/u;
 const HTTP_METHOD_NOT_ALLOWED = 405;
 /** A deployment is immutable and a blob is its content, so a hit is good for as long as anyone has. */
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -73,6 +77,39 @@ function permitted(props: unknown, sha256: string): boolean {
   );
 }
 
+/**
+ * A file reached through a rewrite may be much larger than the bytes the visitor needs.
+ * Let R2 read just those bytes, with the same object size in Content-Range the Function checks.
+ */
+async function partialBlob(bucket: R2Bucket, key: string, header: string): Promise<Response> {
+  const parts = CLOSED_RANGE.exec(header)?.groups;
+  const offset = Number(parts?.['start']);
+  const end = Number(parts?.['end']);
+  const length = end - offset + 1;
+  if (
+    !Number.isSafeInteger(offset) ||
+    !Number.isSafeInteger(end) ||
+    !Number.isSafeInteger(length) ||
+    length <= 0
+  ) {
+    return empty(HTTP_RANGE_NOT_SATISFIABLE);
+  }
+  const stored = await bucket.get(key, { range: { offset, length } });
+  if (stored === null) return empty(HTTP_NOT_FOUND);
+  // R2 can truncate a read at the object's end. The Function asked for an exact span.
+  if (end >= stored.size) {
+    await stored.body.cancel();
+    return empty(HTTP_RANGE_NOT_SATISFIABLE, { 'content-range': `bytes */${String(stored.size)}` });
+  }
+  return new Response(stored.body, {
+    status: HTTP_PARTIAL_CONTENT,
+    headers: {
+      ...FOUND_HEADERS,
+      'content-range': `bytes ${String(offset)}-${String(end)}/${String(stored.size)}`,
+    },
+  });
+}
+
 /** Existing storage reads, after the strict entrypoint has checked its binding capability. */
 async function answerBlob(
   request: Request,
@@ -102,6 +139,8 @@ async function answerBlob(
     const found = await env.ARTIFACTS.head(blobObjectKey(sha256));
     return found === null ? empty(HTTP_NOT_FOUND) : new Response(null, { headers: FOUND_HEADERS });
   }
+  const range = request.headers.get('range');
+  if (range !== null) return partialBlob(env.ARTIFACTS, blobObjectKey(sha256), range);
   const stored = await env.ARTIFACTS.get(blobObjectKey(sha256));
   if (stored === null) {
     return empty(HTTP_NOT_FOUND);

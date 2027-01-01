@@ -7,10 +7,12 @@ import type {
   StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
+  HEADER_RULES_AFTER_HEADER,
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   KEPT_GENERATION_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
 } from '@stayingupwind/core/paas';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
@@ -84,6 +86,9 @@ interface Case {
   readonly reserved: (paths: Paths) => readonly ReservedRoute[];
   /** The header rules of `next.config`, judged on the request as the client sent it. */
   readonly headerRules?: readonly HeaderRule[];
+  /** A conditional request for the first file, where the middleware may supply a validator. */
+  readonly requestHeaders?: Readonly<Record<string, string>>;
+  readonly status?: number;
   /** What the application's Worker answers with besides its type, as the runtime made it. */
   readonly answeredWith?: Readonly<Record<string, string>>;
 }
@@ -140,6 +145,7 @@ async function answered(example: Case) {
         script === 'site-middleware'
           ? example.middleware(paths)
           : new Response(fromWorker, {
+              status: example.status ?? 200,
               headers: {
                 'content-type': 'text/plain',
                 ...example.answeredWith,
@@ -167,7 +173,7 @@ async function answered(example: Case) {
       headers:
         example.kind === 'optimizer'
           ? { accept: 'image/webp', 'sec-fetch-dest': 'image' }
-          : { accept: '*/*' },
+          : { accept: '*/*', ...example.requestHeaders },
     },
   );
   const ctx = createExecutionContext();
@@ -431,6 +437,73 @@ const ON_MATCH_IMMUTABLE: HeaderRule = {
 };
 
 describe('the rules handed on beside a request the middleware moved', () => {
+  it.each([
+    [{ 'if-match': '"edition"' }, '1'],
+    [{ 'if-none-match': '"edition"' }, '1'],
+    [{ 'if-range': '"edition"', range: 'bytes=1-' }, '1'],
+    [{}, null],
+  ] as const)(
+    'marks a response ETag only when the Worker needs it for %o',
+    async (requestHeaders, marker) => {
+      const result = await answered({
+        kind: 'file',
+        middleware: () => {
+          const rewrite = rewritingAway();
+          rewrite.headers.set('etag', '"edition"');
+          return rewrite;
+        },
+        reserved: () => [],
+        requestHeaders,
+      });
+      expect(result.worker).toHaveLength(1);
+      expect(result.worker[0]?.headers.get(MIDDLEWARE_ETAG_HEADER)).toBe(marker);
+      expect(result.worker[0]?.headers.get('etag')).toBe('"edition"');
+      expect(result.response.headers.get('etag')).toBe('"edition"');
+      expect(result.response.headers.has(MIDDLEWARE_ETAG_HEADER)).toBe(false);
+    },
+  );
+
+  it('does not mark an ETag supplied only on the request', async () => {
+    const result = await answered({
+      kind: 'file',
+      middleware: rewritingAway,
+      reserved: () => [],
+      requestHeaders: { 'if-match': '"edition"', etag: '"edition"', [MIDDLEWARE_ETAG_HEADER]: '1' },
+    });
+    expect(result.worker[0]?.headers.has(MIDDLEWARE_ETAG_HEADER)).toBe(false);
+  });
+
+  it.each([412, 416])(
+    'keeps a rewritten file’s %i out of caches after the rules',
+    async (status) => {
+      const result = await answered({
+        kind: 'file',
+        middleware: rewritingAway,
+        reserved: () => [],
+        headerRules: [
+          {
+            sourceRegex: '^/files/.*$',
+            headers: {
+              'cache-control': 'public, max-age=3600',
+              'cdn-cache-control': 'max-age=3600',
+              'content-language': 'ja',
+            },
+          },
+        ],
+        status,
+        answeredWith: {
+          'cache-control': 'private, no-store',
+          [HEADER_RULES_AFTER_HEADER]: 'cache-control',
+        },
+      });
+      expect(result.response.status).toBe(status);
+      expect(result.response.headers.get('cache-control')).toBe('private, no-store');
+      expect(result.response.headers.has('cdn-cache-control')).toBe(false);
+      expect(result.response.headers.get('content-language')).toBe('ja');
+      expect(result.response.headers.has(HEADER_RULES_AFTER_HEADER)).toBe(false);
+    },
+  );
+
   it('carries the rules ahead of the middleware, and none that runs on a match', async () => {
     const result = await answered({
       kind: 'file',
