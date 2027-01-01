@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { rememberPublishedRoute } from '@stayingupwind/core/paas';
+
 import type { EntryTables } from '../entries.ts';
 import type { Run } from '../node-bridge.ts';
 import { withClock } from './clock.ts';
@@ -259,7 +261,7 @@ export class InvalidatedTags {
     readonly revision: number;
   }): void {
     this.#published ??= new Map();
-    this.#published.set(entryId, Math.max(this.#published.get(entryId) ?? 0, revision));
+    rememberPublishedRoute(this.#published, entryId, revision);
   }
 
   get published(): ReadonlyMap<string, number> | undefined {

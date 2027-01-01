@@ -21,6 +21,7 @@ import {
   WINDOWED_TAGS_HEADER,
 } from '../src/paas/protocol.ts';
 import { PLATFORM_HEADER_PREFIX } from '../src/request/constants.ts';
+import { createId } from '../src/util/id.ts';
 
 /**
  * Next.js names a prerender by the characters its path reads as, and a header value is bytes: a
@@ -175,12 +176,17 @@ describe('published Route Handlers', () => {
     },
   );
 
-  it('never applies the latest publication to every entry when a list exceeds the header budget', () => {
+  it('carries every bound the edge can retain, even at the largest revision', () => {
     const routes = new Map(
-      Array.from({ length: 1024 }, (_, index) => [`_N_T_/${String(index)}`, index] as const),
+      Array.from(
+        { length: 1024 },
+        (_, index) => [createId('ent'), Number.MAX_SAFE_INTEGER - index] as const,
+      ),
     );
     const value = publishedRoutesValue(routes);
-    expect(value).toBe('*');
-    expect(parsePublishedRoutes(value)).toBeUndefined();
+    expect(value.length).toBeLessThan(43 * 1024);
+    expect(parsePublishedRoutes(value)).toStrictEqual(routes);
+    expect(parsePublishedRoutes(`${value},1:${feed}`)).toBeUndefined();
+    expect(parsePublishedRoutes('*')).toBeUndefined();
   });
 });

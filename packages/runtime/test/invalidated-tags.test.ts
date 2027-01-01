@@ -5,10 +5,12 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  parsePublishedRoutes,
   PUBLISHED_ROUTES_HEADER,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '../../core/src/paas/protocol.ts';
+import { createId } from '../../core/src/util/id.ts';
 import { InvalidatedTags, requestContextFor, withRequestContext } from '../src/cache/context.ts';
 import { configureCacheHandlers, useCacheHandler } from '../src/cache/handlers.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
@@ -193,6 +195,20 @@ describe('what a request invalidated at once', () => {
     const later = withInvalidatedTags(new Response('ok'), invalidated);
     expect(later.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
     expect(later.headers.get(PUBLISHED_ROUTES_HEADER)).toBe(routes);
+  });
+
+  it('keeps the most recent GET revisions under the same pressure as the edge', () => {
+    const invalidated = new InvalidatedTags();
+    const ids = Array.from({ length: 1025 }, () => createId('ent'));
+    for (const [revision, entryId] of ids.entries())
+      invalidated.retireBefore({ entryId, revision });
+    const { headers } = withInvalidatedTags(new Response('ok'), invalidated);
+    const value = headers.get(PUBLISHED_ROUTES_HEADER) ?? '';
+    expect(value.length).toBeGreaterThan(8192);
+    expect(parsePublishedRoutes(value)).toStrictEqual(
+      new Map(ids.map((id, i) => [id, i] as const).slice(1)),
+    );
+    expect(headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
   });
 
   it('takes publication headers only from the runtime', () => {

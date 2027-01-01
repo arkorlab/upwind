@@ -84,6 +84,7 @@ export {
   publishedRoutesValue,
   REGENERATE_HEADER,
   REGENERATE_MODES,
+  rememberPublishedRoute,
   type RegenerateMode,
   RESUME_PRERENDER_ESCAPED_HEADER,
   RESUME_PRERENDER_HEADER,

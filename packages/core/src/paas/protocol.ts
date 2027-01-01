@@ -275,6 +275,12 @@ export const PUBLISHED_ROUTES_HEADER = 'x-arkor-published-routes';
 const EVERY_TAG = '*';
 /** The longest header of tags a request invalidated that a response carries; past it, `EVERY_TAG`. */
 const INVALIDATED_TAGS_MAX_LENGTH = 8192;
+// A GET receipt is bounded separately. The 8 KiB tag budget would discard every revision
+// at about 300 publications. Even at 16 digits, a revision, colon, 25-byte id and comma
+// fit in 43 bytes. All 1024 hints fit in 43 KiB of a Worker's 128 KiB response headers.
+const MAX_PUBLISHED_ROUTES = 1024;
+const BYTES_PER_PUBLICATION = 43;
+const MAX_PUBLICATION_LENGTH = MAX_PUBLISHED_ROUTES * BYTES_PER_PUBLICATION;
 
 /**
  * The status an app Function answers a request with when the route it is for is in another of the
@@ -440,19 +446,33 @@ export function invalidatedTagsValue(tags: Iterable<string>): string {
   return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
 }
 
+/** Keep the same recent revisions on the response as the edge can retain in its scope. */
+export function rememberPublishedRoute(
+  entries: Map<string, number>,
+  entryId: string,
+  revision: number,
+): void {
+  if ((entries.get(entryId) ?? -1) >= revision) return;
+  entries.delete(entryId);
+  entries.set(entryId, revision);
+  if (entries.size > MAX_PUBLISHED_ROUTES) {
+    const oldest = entries.keys().next();
+    if (oldest.done !== true) entries.delete(oldest.value);
+  }
+}
+
 /** A revision per entry, as a response can publish several GETs in succession. */
 export function publishedRoutesValue(routes: ReadonlyMap<string, number>): string {
   const pairs: string[] = [];
   for (const [entryId, revision] of routes) {
     pairs.push(`${String(revision)}:${entryId}`);
   }
-  const value = pairs.join(',');
-  return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
+  return pairs.join(',');
 }
 
-/** No bounds for an oversized or unreadable list. The edge can still drop its local copies. */
+/** A legacy wildcard or unreadable list can only tell the edge to drop its local copies. */
 export function parsePublishedRoutes(value: string): ReadonlyMap<string, number> | undefined {
-  if (value === EVERY_TAG || value.length > INVALIDATED_TAGS_MAX_LENGTH) return undefined;
+  if (value === EVERY_TAG || value.length > MAX_PUBLICATION_LENGTH) return undefined;
   const bounds = new Map<string, number>();
   for (const pair of value.split(',')) {
     const split = pair.indexOf(':');
@@ -460,7 +480,7 @@ export function parsePublishedRoutes(value: string): ReadonlyMap<string, number>
     const revision = wholeNumber(pair.slice(0, split));
     const entryId = pair.slice(split + 1);
     if (revision === undefined || !isId(ENTRY_ID_PREFIX, entryId)) return undefined;
-    bounds.set(entryId, Math.max(bounds.get(entryId) ?? 0, revision));
+    rememberPublishedRoute(bounds, entryId, revision);
   }
   return bounds;
 }

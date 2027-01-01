@@ -1319,13 +1319,13 @@ describe('the host serves complete route-body generations', () => {
     expect(test.dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it('retires only the published entries even past the scope’s tag limit', async () => {
+  it('retires only the published entries even past the tag count and header limits', async () => {
     const test = await fixture();
     const { memory } = test.edge.runtime;
     const { entryId } = test.pack.header;
     const routes = new Map(
       await Promise.all(
-        Array.from({ length: 65 }, async (_, index) => {
+        Array.from({ length: 300 }, async (_, index) => {
           const other = await deriveEntry(SCOPE, {
             kind: 'app-route',
             route: '/daily/[id]',
@@ -1341,7 +1341,8 @@ describe('the host serves complete route-body generations', () => {
     expect(new Uint8Array(await original.arrayBuffer())).toStrictEqual(BODY);
     expect(test.dispatch).not.toHaveBeenCalled();
 
-    takePublishedRoutes(memory, SCOPE, `2:${entryId}`);
+    const batch = new Map([[entryId, 2], ...routes]);
+    takePublishedRoutes(memory, SCOPE, publishedRoutesValue(batch));
     expect(memory.generations.get(test.key)).toBeUndefined();
     expect(condemnationOf(memory, test.pack)).toBe('expired');
     expect(
