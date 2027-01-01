@@ -27,7 +27,9 @@ import {
   queryCompletedShell,
   type Store,
 } from '../store.ts';
+import { nowMs } from './clock.ts';
 import { requestContext } from './context.ts';
+import { currentGeneration } from './current.ts';
 import { generationClassShell } from './generation-tags.ts';
 import { invalidateNow } from './handlers.ts';
 import { regenerate } from './regenerate.ts';
@@ -51,6 +53,14 @@ import type { CacheRuntime } from './runtime.ts';
 
 interface RevalidateInput {
   readonly urlPath: string;
+  readonly opts?: { readonly unstable_onlyGenerated?: boolean };
+}
+
+/** The API accepts both app-relative and public paths. The build records the public name. */
+function publicPath(basePath: string, urlPath: string): string {
+  const path = urlPath.split('?', 1)[0] ?? urlPath;
+  if (basePath === '' || path === basePath || path.startsWith(`${basePath}/`)) return path;
+  return path === '/' ? basePath : basePath + path;
 }
 
 /**
@@ -211,7 +221,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   }
   const { runtime } = context;
   const store = getStore();
-  const asked = input.urlPath.split('?', 1)[0] ?? input.urlPath;
+  const asked = publicPath(store.manifest.config.basePath, input.urlPath);
   const name = escapedNameOf(store, asked) ?? asked;
   // Use the same built name and trailing-slash normalization as routing and the entry's key.
   // This is the concrete request path, distinct from the class a blocking shell completes to.
@@ -220,11 +230,25 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   );
   const descriptor = routeOf(store, pathname);
   if (descriptor === undefined) {
+    // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
+    if (input.opts?.unstable_onlyGenerated === true) return;
     throw new Error(`revalidate: no page answers ${pathname}`);
+  }
+  const shell = findShell(store, descriptor.route, pathname);
+  // A fallback document alone says nothing about whether this member has been visited.
+  // An existing generation counts even when stale. An unavailable record is no proof of absence.
+  if (
+    input.opts?.unstable_onlyGenerated === true &&
+    !(shell?.body !== undefined && shell.pathname === descriptor.pathname)
+  ) {
+    const found = await currentGeneration(runtime, descriptor, nowMs(), context.waitUntil);
+    if (found.kind === 'none') return;
+    if (found.kind === 'unavailable') {
+      throw new Error(`revalidate: could not verify the generation of ${pathname}`);
+    }
   }
   // A page on the edge runtime has no generation to make: nothing here captures its render.
   const handler = await nodeHandlerOf(context.tables, descriptor.route);
-  const shell = findShell(store, descriptor.route, pathname);
   const shared = shell !== undefined && sharedPathname(store, shell) === descriptor.pathname;
   const tags = async (): Promise<string[]> => {
     const values = pathTags(store, pathname);

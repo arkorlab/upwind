@@ -116,6 +116,7 @@ function revalidate(
   runtime: CacheRuntime,
   invalidated = new InvalidatedTags(),
   pathname = PATH,
+  opts: { readonly unstable_onlyGenerated?: boolean } = {},
 ): Promise<void> {
   const request = new Request(`${HOST}/api/revalidate`);
   const context = {
@@ -132,7 +133,7 @@ function revalidate(
     writes: new RequestWrites(),
   };
   return withClock(T0, () =>
-    withRequestContext(context, () => platformRevalidate({ urlPath: pathname })),
+    withRequestContext(context, () => platformRevalidate({ urlPath: pathname, opts })),
   );
 }
 
@@ -163,6 +164,66 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('skips an unvisited blocking page only until its first generation is published', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority.fetchImpl);
+    const opts = { unstable_onlyGenerated: true };
+
+    await revalidate(runtime, undefined, PATH, opts);
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
+    expect(authority.commits).toHaveLength(0);
+
+    await revalidate(runtime);
+    expect(authority.commits).toHaveLength(1);
+    vi.mocked(invokeNodeHandler).mockResolvedValue(
+      new Response('<html>updated</html>', {
+        headers: { 'content-type': 'text/html', 'cache-control': 's-maxage=60' },
+      }),
+    );
+    await revalidate(runtimeFor(authority.fetchImpl), undefined, PATH, opts);
+    expect(authority.commits).toHaveLength(2);
+  });
+
+  it('counts a prebuilt page as generated before its first visit', async () => {
+    const store = deployment();
+    const built: Prerender = {
+      id: PATH,
+      route: ROUTE,
+      pathname: PATH,
+      parentOutputId: ROUTE,
+      groupId: 1,
+      body: { sha256: 'build-html', byteLength: 3, contentType: 'text/html' },
+    };
+    vi.mocked(getStore).mockReturnValue({
+      ...store,
+      pathnames: [PATH],
+      prerendersByPathname: new Map([[PATH, built]]),
+      shellsByRoute: new Map([[ROUTE, { pages: new Map([[PATH, built]]), patterns: [] }]]),
+    });
+    const authority = fakeAuthority(SCOPE);
+    await revalidate(runtimeFor(authority.fetchImpl), undefined, PATH, {
+      unstable_onlyGenerated: true,
+    });
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it('accepts a missing path only with the generated-only option', async () => {
+    const runtime = runtimeFor(fakeAuthority(SCOPE).fetchImpl);
+    await expect(
+      revalidate(runtime, undefined, '/absent', { unstable_onlyGenerated: true }),
+    ).resolves.toBeUndefined();
+    await expect(revalidate(runtime, undefined, '/absent')).rejects.toThrow('no page answers');
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not treat an unreadable generation as an unvisited page', async () => {
+    const runtime = runtimeFor(() => Promise.resolve(new Response(null, { status: 503 })));
+    await expect(
+      revalidate(runtime, undefined, PATH, { unstable_onlyGenerated: true }),
+    ).rejects.toThrow('could not verify');
+    expect(invokeNodeHandler).not.toHaveBeenCalled();
   });
 
   it('is still waiting while the commit is unanswered, and resolves once it publishes', async () => {
