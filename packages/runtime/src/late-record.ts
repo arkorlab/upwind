@@ -44,8 +44,9 @@ function noPreviousGet({ runtime }: Job, entryId: string): boolean {
 /**
  * A slow read of a previously generated GET used to run the handler for one visitor and
  * revert to the stored response for the next. Only the same read, still out at the deadline,
- * can use the previous bytes once. A miss, failure, eviction, publication or known invalidation
- * rules them out. Respect the GET's own lifetime and keep the answer private to this request.
+ * can use the previous bytes. Every visitor sharing that read can use them until it lands
+ * or is let go. A miss, failure, eviction, publication or known invalidation rules them out.
+ * Respect the GET's own lifetime and keep the answer private to each request.
  *
  * With no record yet, a visitor would have to run the handler anyway. Use the normal static
  * render for that first GET. It can be published only after the original read has come back
@@ -62,16 +63,20 @@ export async function lateRoute(
     return undefined;
   // A miss can settle between the deadline and this choice. land has removed the
   // in-flight read by then. A replaced or discarded read cannot confirm that miss.
-  if (runtime.recordReads.get(entryId) !== pending.read && pending.read.missHeld?.() !== true)
-    return undefined;
-  if (noPreviousGet(job, entryId)) {
+  const waiting = runtime.recordReads.get(entryId) === pending.read;
+  if ((waiting || pending.read.missHeld?.() === true) && noPreviousGet(job, entryId)) {
     const answer = await first({ ...job, pending }, wanted.source, wanted.want);
     // Even an explicit routing rule must not share the visitor's unconfirmed render.
     return answer && withHeadersChanged(answer, markKept);
   }
   // Reusing an old answer needs stronger evidence than rendering a new one for this visitor.
   if (invalidatedSinceDeployed(job)) return undefined;
-  const pack = runtime.recordMemo.takeStale(entryId, PREVIOUS_ROUTE_MS - runtime.holdMs);
+  // A completed read or a concurrent commit can also have installed a fresh answer
+  // while this request was choosing its fallback. Never take an old one from another read.
+  if (!waiting && !runtime.recordMemo.has(entryId)) return undefined;
+  const pack = waiting
+    ? runtime.recordMemo.peekStale(entryId, PREVIOUS_ROUTE_MS - runtime.holdMs)
+    : runtime.recordMemo.get(entryId);
   if (pack?.header.kind !== 'app-route' || pack.header.source !== 'runtime') return undefined;
   const current = { entryId, pack, validity: judged(runtime, pack, nowMs()) };
   return current.validity === 'fresh' && keepable(current)

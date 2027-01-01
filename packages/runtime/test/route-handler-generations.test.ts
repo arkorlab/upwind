@@ -7,7 +7,7 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
 import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
-import { forgetRecord } from '../src/cache/current.ts';
+import { forgetRecord, publishedRecordOf, rememberRecord } from '../src/cache/current.ts';
 import { answeringAtOnce, publishingKeyOf } from '../src/cache/publishing.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
@@ -145,6 +145,13 @@ async function delayedFirstGet(when: (typeof LATE_MISSES)[number]) {
   return { first, path, response, host, nearby, authority, read };
 }
 
+async function expectPrivatePrevious(response: Response, first: unknown) {
+  const kept = keptUnshared(response);
+  expect(kept.headers.get('x-nextjs-cache')).toBe('STALE');
+  expect(kept.headers.get('cache-control')).toBe('private, no-store');
+  await expect(kept.json()).resolves.toStrictEqual(first);
+}
+
 describe('static GET Route Handler generations', () => {
   beforeAll(() => {
     vi.mocked(readFileSync).mockReturnValue(routeHandlerManifest());
@@ -173,6 +180,7 @@ describe('static GET Route Handler generations', () => {
     const { read, requestRoute, authority, cache, pending } = deployment();
     const path = '/daily/new';
     const first = await read(DAILY, path);
+    const heldBytes = cache.recordMemo.usedBytes;
     const { record, body } = await publishedElsewhere(authority, cache);
     const gate = Promise.withResolvers<Uint8Array>();
     const host = vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
@@ -181,11 +189,18 @@ describe('static GET Route Handler generations', () => {
     try {
       const reply = requestRoute(DAILY, path, NOW + 12_000);
       await vi.advanceTimersByTimeAsync(200);
-      const kept = keptUnshared(await reply);
-      expect(kept.headers.get('x-nextjs-cache')).toBe('STALE');
-      expect(kept.headers.get('cache-control')).toBe('private, no-store');
-      await expect(kept.json()).resolves.toStrictEqual(first);
-      expect(cache.recordMemo.size).toBe(0);
+      await expectPrivatePrevious(await reply, first);
+      // Two more visitors reach their own deadlines on the same pending read.
+      const pair = [
+        requestRoute(DAILY, path, NOW + 12_250),
+        requestRoute(DAILY, path, NOW + 12_250),
+      ];
+      await vi.advanceTimersByTimeAsync(201);
+      const responses = await Promise.all(pair);
+      for (const response of responses) await expectPrivatePrevious(response, first);
+      expect(heldBytes).toBeGreaterThan(0);
+      expect(cache.recordMemo.usedBytes).toBe(heldBytes);
+      expect(cache.recordMemo.size).toBe(1);
     } finally {
       vi.useRealTimers();
       gate.resolve(record);
@@ -195,6 +210,57 @@ describe('static GET Route Handler generations', () => {
     expect(host).toHaveBeenCalledTimes(1);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
     expect(authority.commits).toHaveLength(1);
+  });
+
+  it('does not carry a previous GET into a replacement read after the hold', async () => {
+    const { read, requestRoute, authority, cache, pending } = deployment();
+    const path = '/daily/new';
+    const first = await read(DAILY, path);
+    const { record } = await publishedElsewhere(authority, cache);
+    const gate = Promise.withResolvers<Uint8Array>();
+    const host = vi.spyOn(cache.host, 'readRecord').mockReturnValue(gate.promise);
+    vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+    const at = NOW + 12_000;
+    try {
+      const kept = await requestRoute(DAILY, path, at);
+      expect(kept.headers.get('x-nextjs-cache')).toBe('STALE');
+      await expect(kept.json()).resolves.toStrictEqual(first);
+      const next = await requestRoute(DAILY, path, at + cache.holdMs);
+      gate.resolve(record);
+      expect(next.headers.get('x-nextjs-cache')).not.toBe('STALE');
+      await expect(next.json()).resolves.not.toStrictEqual(first);
+      expect(host).toHaveBeenCalledTimes(2);
+    } finally {
+      gate.resolve(record);
+      await Promise.all(pending);
+    }
+  });
+
+  it('uses a verified GET that arrives between the deadline and the choice of response', async () => {
+    const { requestRoute, authority, cache, pending } = deployment();
+    const path = '/daily/new';
+    const { record, body, current } = await publishedElsewhere(authority, cache);
+    const { entryId } = await deriveEntry(SCOPE, {
+      kind: 'app-route',
+      route: DAILY,
+      pathname: path,
+    });
+    const pack = await publishedRecordOf(record, entryId, current.generationId);
+    assert(pack !== undefined);
+    const gate = Promise.withResolvers<Uint8Array | undefined>();
+    vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+    vi.spyOn(cache, 'log').mockImplementation((message) => {
+      if (message === 'delivery record not read') rememberRecord(cache, entryId, pack);
+    });
+    try {
+      const reply = keptUnshared(await requestRoute(DAILY, path));
+      await expect(reply.json()).resolves.toStrictEqual(body);
+      expect(reply.headers.get('cache-control')).toBe('private, no-store');
+      expect(invokeNodeHandler).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(undefined);
+      await Promise.all(pending);
+    }
   });
 
   it.each([

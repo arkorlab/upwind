@@ -218,7 +218,7 @@ async function land(runtime: CacheRuntime, entryId: string, read: RecordRead): P
     const pack = await read.pack;
     if (runtime.recordReads.get(entryId) === read) {
       runtime.recordMemo.set(entryId, pack);
-      if (pack === null && read.confirmMiss === true)
+      if (pack === null && read.lateGet === true)
         read.missHeld = runtime.recordMemo.whileCurrent(entryId);
     }
   } catch {
@@ -253,6 +253,13 @@ function stillOut(runtime: CacheRuntime): Map<RecordRead, number> {
   return reads;
 }
 
+/** A previous GET stays in the memo's byte budget only for visitors sharing this read. */
+function discardRead(runtime: CacheRuntime, entryId: string, read: RecordRead): void {
+  if (read.lateGet === true && runtime.recordMemo.peek(entryId)?.stale === true)
+    runtime.recordMemo.delete(entryId);
+  runtime.recordReads.delete(entryId);
+}
+
 /**
  * Let go of the reads begun more than a hold ago, which no request joins any more, and of the
  * oldest beyond the budget. A read leaves on its own only once it settles (`land`), and one the
@@ -265,7 +272,7 @@ function sweepReads(runtime: CacheRuntime, now: number): void {
     if (reads.size < MAX_RECORD_READS && now - read.startedAt < runtime.holdMs) {
       return;
     }
-    reads.delete(entryId);
+    discardRead(runtime, entryId, read);
   }
 }
 
@@ -301,7 +308,7 @@ function sharedRead(
   out.set(read, began);
   // Taken out before it is put back, so that the reads stand in the order they were begun, and
   // the ones past their hold are the first to be let go.
-  runtime.recordReads.delete(entryId);
+  if (joined !== undefined) discardRead(runtime, entryId, joined);
   sweepReads(runtime, now);
   runtime.recordReads.set(entryId, read);
   waitUntil(land(runtime, entryId, read));
@@ -520,7 +527,7 @@ export async function currentGeneration(
   let until: number | undefined;
   const waitedFrom = performance.now();
   try {
-    // A GET can use its last verified record once if the new read times out (lateRoute).
+    // GETs sharing one slow read can use their last verified record (lateRoute).
     // Keep it in the same byte budget until the read lands. A normal lookup still reads
     // through an elapsed hold, including a cached absence.
     const remembered = runtime.recordMemo.peek(entryId);
@@ -535,7 +542,7 @@ export async function currentGeneration(
       pack = remembered.value;
     }
   } catch (error) {
-    if (read !== undefined && descriptor.kind === 'app-route') read.confirmMiss = true;
+    if (read !== undefined && descriptor.kind === 'app-route') read.lateGet = true;
     runtime.log('delivery record not read', { entryId, detail: detail(error) });
     return {
       kind: 'unavailable',

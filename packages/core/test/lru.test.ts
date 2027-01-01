@@ -81,7 +81,7 @@ describe('ttlCache', () => {
     expect(expiring()).toBe(false);
   });
 
-  it('consumes a recent expiry once, never a live replacement or a value past the limit', () => {
+  it('keeps a recent expiry in the byte budget without renewing its age or order', () => {
     let now = 0;
     const cache = new TtlCache<string, number>(100, 2, () => now, {
       maxBytes: 4,
@@ -90,14 +90,15 @@ describe('ttlCache', () => {
     cache.set('a', 1);
     cache.set('b', 2);
     now = 100;
-    expect(cache.takeStale('a', 25)).toBe(1);
-    expect(cache.takeStale('a', 25)).toBeUndefined();
-    expect(cache.usedBytes).toBe(2);
-    cache.set('a', 3);
+    expect([cache.peekStale('a', 25), cache.peekStale('a', 25)]).toStrictEqual([1, 1]);
+    expect(cache.usedBytes).toBe(4);
+    cache.set('c', 3);
+    expect(cache.peekStale('a', 25)).toBeUndefined();
+    expect(cache.peekStale('b', 25)).toBe(2);
     now = 125;
-    expect(cache.takeStale('b', 25)).toBeUndefined();
-    expect(cache.takeStale('a', 25)).toBeUndefined();
-    expect(cache.get('a')).toBe(3);
+    expect(cache.peekStale('b', 25)).toBeUndefined();
+    expect(cache.peekStale('c', 25)).toBeUndefined();
+    expect(cache.get('c')).toBe(3);
     expect(cache.usedBytes).toBe(2);
   });
 

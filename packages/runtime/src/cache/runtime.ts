@@ -233,8 +233,8 @@ export interface DataHold {
 export interface RecordRead {
   readonly startedAt: number;
   readonly pack: Promise<DecodedGenerationPack | null>;
-  /** Only track a negative result if a GET has already reached the read deadline. */
-  confirmMiss?: true;
+  /** A GET reached its deadline on this read. Only this read may use the previous bytes. */
+  lateGet?: true;
   /** Only the read that actually installed a miss can confirm it behind a visitor's GET. */
   missHeld?: () => boolean;
 }

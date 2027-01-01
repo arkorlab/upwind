@@ -253,14 +253,15 @@ export class TtlCache<K, V> {
     return { value: entry.value, stale };
   }
 
-  /** Consume a recently expired value once. Leave a live replacement untouched. */
-  takeStale(key: K, withinMs: number): V | undefined {
+  /** Read a recently expired value without renewing its age or order. It still costs its bytes. */
+  peekStale(key: K, withinMs: number): V | undefined {
     const entry = this.#entries.get(key);
     if (entry === undefined) return undefined;
     const elapsed = this.#now() - entry.expiresAt;
     if (elapsed < 0) return undefined;
+    if (elapsed < withinMs) return entry.value;
     this.delete(key);
-    return elapsed < withinMs ? entry.value : undefined;
+    return undefined;
   }
 
   set(key: K, value: V, ttlMs = this.#ttlMs): void {
