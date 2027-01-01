@@ -6,7 +6,11 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
-import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
+import {
+  currentRegeneration,
+  requestContextFor,
+  withRequestContext,
+} from '../src/cache/context.ts';
 import { forgetRecord, publishedRecordOf, rememberRecord } from '../src/cache/current.ts';
 import { answeringAtOnce, publishingKeyOf } from '../src/cache/publishing.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
@@ -35,7 +39,7 @@ vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }))
 
 const handler: NodeHandler = () => Promise.resolve();
 
-function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })) {
+function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true }), holdMs?: number) {
   const load = vi.fn(() => ({ handler }));
   const entries = Object.fromEntries(routes.map((route) => [route, load]));
   const tables = { app: { entries }, edge: { entries: {} } };
@@ -47,6 +51,7 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
       ARKOR_CACHE_TOKEN: 'test-token',
     },
     now: nowMs,
+    holdMs,
     fetchImpl: authority.fetchImpl,
   });
   if (cache === undefined) throw new Error('missing cache');
@@ -864,24 +869,34 @@ describe('static GET Route Handler generations', () => {
   it('builds the shared GET protocol headers independently of the incoming request', async () => {
     const { read, publish } = deployment();
     const pathname = '/daily/own-headers';
-    await read(DAILY, pathname, NOW, {
+    const kinds: (string | undefined)[] = [];
+    vi.mocked(invokeNodeHandler).mockImplementation(({ run }) => {
+      assert.isDefined(run);
+      return run(() => {
+        kinds.push(currentRegeneration()?.kind);
+        return Promise.resolve(
+          Response.json({ path: pathname }, { headers: { 'cache-control': 's-maxage=60' } }),
+        );
+      });
+    });
+    const incoming = {
       'x-matched-path': '/other',
       'x-prerender-revalidate': 'external',
       'x-prerender-revalidate-if-generated': '1',
       'x-next-revalidated-tags': 'daily',
       'x-next-revalidate-tag-token': 'outside',
-    });
+    };
+    await read(DAILY, pathname, NOW, incoming);
     const request = vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].request;
-    expect(request?.headers.get('host')).toBe('localhost:3000');
-    expect(request?.headers.has('x-matched-path')).toBe(false);
-    expect(request?.headers.has('x-prerender-revalidate')).toBe(false);
-    expect(request?.headers.has('x-prerender-revalidate-if-generated')).toBe(false);
-    expect(request?.headers.has('x-next-revalidated-tags')).toBe(false);
-    expect(request?.headers.has('x-next-revalidate-tag-token')).toBe(false);
+    assert.isDefined(request);
+    expect(request.headers.get('host')).toBe('localhost:3000');
+    expect(Object.keys(incoming).filter((name) => request.headers.has(name))).toStrictEqual([]);
 
     await publish(pathname, NOW + 50);
     const manual = vi.mocked(invokeNodeHandler).mock.calls[1]?.[0].request;
-    expect(manual?.headers.get('x-prerender-revalidate')).toBe('draft-token');
+    expect(getStore().manifest.bypassToken).toBeDefined();
+    expect(manual?.headers.has('x-prerender-revalidate')).toBe(false);
+    expect(kinds).toStrictEqual(['regeneration', 'on-demand-route']);
   });
 
   it('publishes a manual refresh requested before the first GET asks for its lease', async () => {
@@ -904,10 +919,15 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, path, NOW + 100)).resolves.toStrictEqual({ path, count: 2 });
   });
 
-  it.each([false, true])(
-    'orders manual revalidation after the first GET has ended but is still committing (onlyGenerated %s)',
-    async (onlyGenerated) => {
-      const { cache, requestRoute, pending, publish, authority } = deployment();
+  it.each([
+    { onlyGenerated: false, holdMs: undefined },
+    { onlyGenerated: true, holdMs: undefined },
+    { onlyGenerated: false, holdMs: 0 },
+    { onlyGenerated: true, holdMs: 0 },
+  ])(
+    'orders manual revalidation after a first GET still committing (onlyGenerated $onlyGenerated, hold $holdMs)',
+    async ({ onlyGenerated, holdMs }) => {
+      const { cache, requestRoute, pending, publish, authority } = deployment(undefined, holdMs);
       const pathname = '/daily/before-commit';
       Object.defineProperty(cache.host, 'maxFirstGetBytes', { value: undefined });
       const committing = Promise.withResolvers<true>();

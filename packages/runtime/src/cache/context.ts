@@ -390,7 +390,8 @@ export function requestContext(): RequestContext | undefined {
  * hands over are told apart by from any other render's (`keepWrite`, `heldOut`).
  */
 export interface Regeneration {
-  readonly kind: 'regeneration';
+  /** A Route Handler cannot receive the build's preview token to force a data refresh. */
+  readonly kind: 'regeneration' | 'on-demand-route';
 }
 
 const regenerations = new AsyncLocalStorage<Regeneration>();
@@ -400,8 +401,11 @@ const regenerations = new AsyncLocalStorage<Regeneration>();
  * a tag invalidation made stale (`PlatformFetchCache.get`), where any other render is handed it to
  * serve while Next.js fetches it again behind.
  */
-export function asRegeneration<T>(work: () => Promise<T>): Promise<T> {
-  return regenerations.run({ kind: 'regeneration' }, work);
+export function asRegeneration<T>(
+  work: () => Promise<T>,
+  kind: Regeneration['kind'] = 'regeneration',
+): Promise<T> {
+  return regenerations.run({ kind }, work);
 }
 
 /** Whether the render reading the cache is a regeneration (`asRegeneration`). */

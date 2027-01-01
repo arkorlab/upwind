@@ -267,6 +267,10 @@ function manualEntry(
   throw new Error(`revalidate: no page answers ${pathname}`);
 }
 
+// A read hold can be zero while the first write is still publishing.
+// Bound that wait separately so a refresh cannot silently skip a pending GET.
+const FIRST_GET_PUBLISH_MS = 5000;
+
 /**
  * A manual refresh can follow the first GET's last byte while the same
  * isolate is still publishing it. Order the refresh after that write, before
@@ -281,7 +285,7 @@ async function afterFirstGet(
   const key = await publishingKeyOf(runtime, descriptor);
   const first = key === undefined ? undefined : runtime.publishing.get(key);
   if (first?.needsCurrentPull === true)
-    await withDeadline(first.published, runtime.holdMs, 'first GET publication');
+    await withDeadline(first.published, FIRST_GET_PUBLISH_MS, 'first GET publication');
 }
 
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {

@@ -940,6 +940,16 @@ describe('a fetch cache write, behind the render that fetched it', () => {
     await Promise.all(kept);
   });
 
+  it('skips a fresh fetch value only inside an on-demand Route Handler render', async () => {
+    const h = harness('fetch');
+    h.onRead(() => Promise.resolve(h.reply('cached', 1)));
+    await expect(h.get()).resolves.toBe('cached');
+    await expect(asRegeneration(() => h.get(), 'on-demand-route')).resolves.toBeUndefined();
+    await expect(asRegeneration(() => h.get())).resolves.toBe('cached');
+    await expect(h.get()).resolves.toBe('cached');
+    expect(h.reads()).toBe(1);
+  });
+
   /**
    * The render goes on while the write is out, and Next.js lets the next read of the key past its
    * lock as the handler answers: that read finds what the write carries, as it did when it waited

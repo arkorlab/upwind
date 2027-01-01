@@ -41,7 +41,7 @@ const ROUTE_ORIGIN = 'http://localhost:3000';
 
 /**
  * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
- * render is told of (`StaticRenderInput.onDemandToken`).
+ * render is told of through its regeneration context (Route Handlers) or header (pages).
  */
 const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
   'invalidated',
@@ -112,7 +112,10 @@ function staticRequest(input: StaticRenderInput): Request {
   const host = route ? url.host : input.request.headers.get('host');
   if (host !== null) headers.set('host', host);
   headers.set(INVOCATION_HEADER, input.invocationId);
-  if (input.onDemandToken !== undefined) {
+  // Pages get their revalidateReason from this header. A Route Handler
+  // can copy request headers into its public response. Keep its refresh
+  // instruction in the regeneration context instead.
+  if (!route && input.onDemandToken !== undefined) {
     headers.set(ON_DEMAND_HEADER, input.onDemandToken);
   }
   return new Request(url, { headers });
@@ -194,6 +197,8 @@ export async function renderForRegeneration(
   held: HeldTags,
 ): Promise<StaticRender | 'private-route' | undefined> {
   const { target } = input;
+  const onDemand = ON_DEMAND_REASONS.has(target.reason);
+  const refreshRoute = onDemand && target.descriptor.kind === 'app-route';
   const { request, captured, answered, privateRoute } = await renderStatically({
     request: input.request,
     handler: input.handler,
@@ -204,10 +209,13 @@ export async function renderForRegeneration(
     renderPathname: target.renderPathname,
     prepareQuery: target.prepareQuery,
     allowHeader: target.allowHeader,
-    onDemandToken: ON_DEMAND_REASONS.has(target.reason) ? input.previewToken : undefined,
+    onDemandToken: onDemand && !refreshRoute ? input.previewToken : undefined,
     invocationId: attemptId,
     waitUntil: input.waitUntil,
-    run: (work) => input.run(() => asRegeneration(() => held.run(work))),
+    run: (work) => {
+      const kind = refreshRoute ? 'on-demand-route' : 'regeneration';
+      return input.run(() => asRegeneration(() => held.run(work), kind));
+    },
   });
   // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
   // not a page dynamic here, which answers what it renders, and not to be remembered as one.
