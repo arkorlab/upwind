@@ -119,6 +119,10 @@ export async function turnedAway(
     readonly current?: CurrentGeneration | undefined;
   }
 > {
+  // Both a pending render and a publication that overtook it need a view taken after
+  // the busy reply. Share one bounded pull, including its failure and its deadline.
+  let checked: Promise<boolean> | undefined;
+  const pull = (): Promise<boolean> => (checked ??= settledWithin(asked.pull(), false));
   const busy = await answeringWhileBusy(
     runtime,
     {
@@ -128,7 +132,7 @@ export async function turnedAway(
       holderUntil: lease.leaseExpiresAt,
       current: lease.current,
     },
-    asked.pull,
+    pull,
   );
   if (servableRender(busy.publishing)) return busy;
   // The lease holder may have published locally while its identity or tags were being checked.
@@ -139,8 +143,8 @@ export async function turnedAway(
     !lease.current &&
     asked.entryId !== undefined
   ) {
-    const current = freshHeldGeneration(runtime, asked.entryId);
-    if (current !== undefined) return { ...busy, current };
+    if (freshHeldGeneration(runtime, asked.entryId) === undefined || !(await pull())) return busy;
+    return { ...busy, current: freshHeldGeneration(runtime, asked.entryId) };
   }
-  return { ...busy, current: await laterCarried(runtime, asked, target, lease) };
+  return { ...busy, current: await laterCarried(runtime, { ...asked, pull }, target, lease) };
 }

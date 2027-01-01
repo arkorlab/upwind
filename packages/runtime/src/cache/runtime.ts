@@ -79,6 +79,8 @@ export interface Publishing {
   readonly render: CapturedRender;
   /** Absent before a first GET has a lease or once a large GET has committed without its record. */
   readonly attemptId: string | undefined;
+  /** The attempt that committed this retained GET. It no longer holds any lease. */
+  readonly committedBy?: string;
   /** The tags the render leaves on its generation: what an invalidation reaches it by. */
   readonly tags: readonly string[];
   /** The revision of the tag view its reads were judged against, which its commit claims. */

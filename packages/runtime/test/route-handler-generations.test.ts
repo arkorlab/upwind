@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { deriveEntry } from '@stayingupwind/core/cache';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { renderForVisitor } from '../src/answers.ts';
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
 import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
@@ -78,7 +77,7 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
       const response = await serveRouteHandler(
         { ...tables, cache, waitUntil, request, initURL: request.url, run: context.run },
         getStore(),
-        { route, pathname, url: pathname },
+        { route, pathname: new URL(request.url).pathname, url: pathname },
       );
       return withWritesLanded(response, context.writes);
     });
@@ -249,11 +248,29 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['publishing', 'published', 'another holder', 'invalidated'])(
-    'checks the pending lease and tags of an empty GET when a second lease is busy (%s)',
-    async (state) => {
-      const { requestRoute, cache, pending } = deployment();
+  it.each(
+    [
+      'publishing',
+      'published',
+      'another holder',
+      'invalidated',
+      'pull failed',
+      'remote mark',
+    ].flatMap((state) => {
+      return [
+        { state, revisionOnly: false },
+        { state, revisionOnly: true },
+      ];
+    }),
+  )(
+    'checks the pending lease and tags of an empty GET on busy ($state, revision only $revisionOnly)',
+    async ({ state, revisionOnly }) => {
+      const handsBackRecords = revisionOnly ? 'revision' : true;
+      const { requestRoute, cache, pending } = deployment(
+        fakeAuthority(SCOPE, { handsBackRecords }),
+      );
       const lease = Promise.withResolvers<true>();
+      const busy = Promise.withResolvers<true>();
       const tags = Promise.withResolvers<true>();
       const commit = Promise.withResolvers<true>();
       const start = cache.host.startAttempt.bind(cache.host);
@@ -265,13 +282,28 @@ describe('static GET Route Handler generations', () => {
           await lease.promise;
           return answer;
         })
-        .mockResolvedValueOnce({
-          kind: 'busy',
-          attemptId: state === 'another holder' ? 'attempt-2' : 'attempt-1',
-          leaseExpiresAt: NOW + 60_000,
+        .mockImplementationOnce(async () => {
+          if (state === 'remote mark') await busy.promise;
+          return {
+            kind: 'busy',
+            attemptId: state === 'another holder' ? 'attempt-2' : 'attempt-1',
+            leaseExpiresAt: NOW + 60_000,
+          };
         });
+      let pulls = 0;
       vi.spyOn(cache.host, 'tagsDelta').mockImplementation(async () => {
+        pulls += 1;
+        const afterLease = pulls > 2;
         await tags.promise;
+        if (state === 'pull failed' && afterLease) throw new Error('post-lease pull failed');
+        if (state === 'remote mark' && afterLease) {
+          return {
+            revision: 5,
+            floor: 0,
+            truncated: false,
+            tags: [{ value: '_N_T_/daily/empty', revision: 5, staleAt: NOW, hardExpireAt: NOW }],
+          };
+        }
         return { revision: 0, floor: 0, truncated: false, tags: [] };
       });
       const committing = vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
@@ -302,9 +334,14 @@ describe('static GET Route Handler generations', () => {
         await vi.waitFor(() => {
           expect(committing).toHaveBeenCalledTimes(1);
         });
-        if (state === 'published') {
+        if (state === 'published' || state === 'pull failed' || state === 'remote mark') {
           commit.resolve(true);
-          await vi.waitUntil(() => cache.recordMemo.get(key)?.header.seq === 1);
+          await vi.waitUntil(() => {
+            return revisionOnly
+              ? cache.publishing.get(key)?.needsCurrentPull === false
+              : cache.recordMemo.get(key)?.header.seq === 1;
+          });
+          busy.resolve(true);
         } else if (state === 'invalidated') {
           cache.tags.applyLocal(['_N_T_/daily/empty'], { staleAt: NOW, hardExpireAt: NOW });
         }
@@ -312,7 +349,9 @@ describe('static GET Route Handler generations', () => {
         const same = state === 'publishing' || state === 'published';
         await expect(second).resolves.toBe(same ? '1' : '2');
         expect(rendered).toBe(same ? 1 : 2);
+        expect(pulls).toBe(3);
       } finally {
+        busy.resolve(true);
         lease.resolve(true);
         tags.resolve(true);
         commit.resolve(true);
@@ -376,9 +415,13 @@ describe('static GET Route Handler generations', () => {
   });
 
   it('also keeps the original request and header filter when the entry is busy', async () => {
+    const { requestRoute, cache, read } = deployment();
     const pathname = '/daily/cookies';
     const url = `${pathname}?view=grid`;
-    const request = new Request(`https://app.test${url}`, { headers: { cookie: 'locale=fr' } });
+    await read(DAILY, pathname);
+    const now = NOW + 1000;
+    cache.tags.applyLocal(['_N_T_/daily/cookies'], { staleAt: now, hardExpireAt: now });
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockResolvedValueOnce({ kind: 'busy' });
     const headers = {
       'cache-control': 's-maxage=60',
       'set-cookie': 'locale=fr; Path=/',
@@ -386,25 +429,17 @@ describe('static GET Route Handler generations', () => {
     };
     const invoke = vi
       .mocked(invokeNodeHandler)
+      .mockClear()
       .mockResolvedValueOnce(new Response('synthetic', { headers }))
       .mockResolvedValueOnce(new Response('welcome', { headers }));
-    const answer = await renderForVisitor(
-      {
-        request,
-        initURL: request.url,
-        app: { entries: {} },
-        edge: { entries: {} },
-        run: (work) => work(),
-        waitUntil: vi.fn(),
-      },
-      { handler, descriptor: { kind: 'app-route', route: DAILY, pathname } },
-      { representation: 'route-body', url },
-    );
-    await expect(answer?.text()).resolves.toBe('welcome');
+    const answer = await requestRoute(DAILY, url, now, { headers: { cookie: 'locale=fr' } });
+    expect(lease.mock.calls).toMatchObject([[{ reason: 'expired' }]]);
+    await expect(answer.text()).resolves.toBe('welcome');
+    expect(invoke.mock.calls[0]?.[0].request.headers.has('cookie')).toBe(false);
     expect(invoke.mock.calls[1]?.[0].request.headers.get('cookie')).toBe('locale=fr');
     expect(invoke.mock.calls[1]?.[0].url).toBe(url);
-    expect(answer?.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
-    expect(answer?.headers.has('x-middleware-set-cookie')).toBe(false);
+    expect(answer.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
+    expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
   });
 
   it('does not seed a shared response with cookies during manual revalidation', async () => {

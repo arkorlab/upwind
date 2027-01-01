@@ -258,6 +258,13 @@ async function checkedHolder(held: Publishing, pull: Promise<boolean>): Promise<
   return pull;
 }
 
+/** A commit can omit the record bytes even for an empty GET. Its retained render still
+ * belongs to the named attempt, but must never be mistaken for an active lease.
+ */
+function fromAttempt(publishing: Publishing, holder: string): boolean {
+  return publishing.attemptId === holder || publishing.committedBy === holder;
+}
+
 /**
  * A regeneration the host turned away for a lease of the entry, with the render this isolate is
  * publishing of it: only where the host names the attempt that holds the lease, and it is the
@@ -312,7 +319,7 @@ export async function answeringWhileBusy(
     entryId === undefined ||
     held === undefined ||
     holder === undefined ||
-    (held.leasing === undefined && holder !== held.attemptId) ||
+    (held.leasing === undefined && !fromAttempt(held, holder)) ||
     !unmovedSince(runtime, held)
   ) {
     return { kind: 'busy' };
@@ -324,7 +331,7 @@ export async function answeringWhileBusy(
   // A different render, a lost lease or a mark learned in the meantime rules it out.
   const publishing = publishingFor(runtime, reason, entryId);
   return publishing?.held === held.held &&
-    publishing.attemptId === holder &&
+    fromAttempt(publishing, holder) &&
     leaseStands(turnedAway) &&
     unmovedSince(runtime, publishing)
     ? { kind: 'busy', publishing: publishing.render, published: publishing.published }
@@ -448,9 +455,9 @@ export async function givingBack(
 }
 
 /**
- * A large record stays in KV, which may still report a miss to a concurrent first GET. Where
+ * A record omitted from the reply stays in KV, which may still report a miss to a concurrent GET. Where
  * the authority confirms this exact generation stands, keep the same sanitized bytes under the
- * same budget. Give up the lease identity, so it can answer only a miss, subject to all of
+ * same budget. Retire the active lease, so it can answer only a miss, subject to all of
  * answeringAtOnce's tag and age checks, and never beyond the render's own freshness.
  */
 export function keepWrittenGet(runtime: CacheRuntime, lease: Leased): void {
@@ -462,7 +469,16 @@ export function keepWrittenGet(runtime: CacheRuntime, lease: Leased): void {
   // The authority has checked this generation's tags more recently than the pull that
   // allowed it to answer while publishing. Keep the original hold and local mark checks.
   if (ttl > 0)
-    runtime.publishing.set(entryId, { ...own, attemptId: undefined, needsCurrentPull: false }, ttl);
+    runtime.publishing.set(
+      entryId,
+      {
+        ...own,
+        attemptId: undefined,
+        committedBy: lease.attemptId,
+        needsCurrentPull: false,
+      },
+      ttl,
+    );
 }
 
 /** The hold starts before rendering, but the response lifetime starts when the render completes. */
