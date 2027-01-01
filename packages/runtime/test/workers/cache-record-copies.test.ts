@@ -484,6 +484,7 @@ describe('the records a deployment has published', () => {
 });
 
 const MIB = 1024 * 1024;
+const READ_BUDGET = 32 * MIB;
 
 /**
  * A read of the entry's record answered as `length` bytes long, whose body comes only once it is
@@ -607,11 +608,12 @@ describe('the room an isolate reads copies of records in', () => {
 
   it('is waited for, and a copy that has none in time is not read', async () => {
     const scopeId = scopeOfItsOwn();
-    const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));
+    const record = await recordOf(scopeId, 5, '<html>five</html>');
     await commit(scopeId, { record, seq: 5 });
 
-    // Another 3 MiB beside the record read's 30 would not fit in the isolate's 32.
-    const read = await readBeside(scopeId, 30 * MIB, record);
+    // Leave one byte too little. A 3 MiB copy could time out on Miniflare's disk even
+    // after the stalled read let go, obscuring whether the budget was actually released.
+    const read = await readBeside(scopeId, READ_BUDGET - record.byteLength + 1, record);
 
     expect(read).toStrictEqual({ meanwhile: 'none', after: 'the record' });
   });
@@ -651,7 +653,8 @@ describe('the room an isolate reads copies of records in', () => {
     const record = await recordOf(scopeId, 5, '<html>five</html>');
     await commit(scopeId, { record, seq: 5 });
 
-    const read = await readBeside(scopeId, 30 * MIB, record);
+    // Exactly enough for the declared length, including the generation header.
+    const read = await readBeside(scopeId, READ_BUDGET - record.byteLength, record);
 
     expect(read).toStrictEqual({ meanwhile: 'the record', after: 'the record' });
   });
