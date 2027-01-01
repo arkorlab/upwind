@@ -371,18 +371,21 @@ function metadataParameters(
  */
 export function conflictingParameters(
   store: Store,
-  route: string,
+  entry: Entrypoint,
   pathname: string,
   query: Readonly<Record<string, unknown>>,
 ): RenderParameters | undefined {
-  const template = store.prerendersByPathname.get(route)?.route ?? route;
-  if (!template.includes('[') || !hasParameterCollision(query)) return undefined;
-  const { buildId, config } = store.manifest;
-  const entry = store.manifest.entrypoints.find((item) => item.pathname === template);
   // Pages API requests keep the matched key out of req.url even when its values differ.
-  if (entry === undefined || entry.runtime === 'edge') return undefined;
   if (entry.kind !== 'app-page' && entry.kind !== 'pages') return undefined;
+  const template = entry.pathname;
+  if (!template.includes('[')) return undefined;
   const pages = entry.kind === 'pages';
+  // The web adapter normalizes nxtP keys before preparing the page. An empty one would
+  // erase the client's search value and a joined one would lose the segment boundaries.
+  if (entry.runtime === 'edge') {
+    if (pages || !template.includes('[...')) return undefined;
+  } else if (!hasParameterCollision(query)) return undefined;
+  const { buildId, config } = store.manifest;
   const page = (path: string): string =>
     pages ? (pageOfDataPathname(buildId, config.basePath, path) ?? path) : path;
   const reading = { kind: entry.kind, built: false, all: true };
@@ -390,7 +393,7 @@ export function conflictingParameters(
   if (named === undefined) return undefined;
   const params = metadataParameters(named);
   const search = renderQuery(query);
-  return { params, query: pages ? { ...search, ...params } : search };
+  return { params, query: pages || entry.runtime === 'edge' ? { ...search, ...params } : search };
 }
 
 function queryParameters(

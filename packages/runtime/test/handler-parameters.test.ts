@@ -15,7 +15,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { dropRouteParameterKeys } from '../src/incoming.ts';
 import { hasParameterCollision } from '../src/render-query.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
-import { conflictingParameters } from '../src/route-parameters.ts';
 import { resolvedOf } from '../src/routing.ts';
 import { baseRequestMeta, type RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
@@ -236,9 +235,9 @@ describe('search keys that also name dynamic segments', () => {
       ...deployment({ route, kind: 'app-page' }),
       prerendersByPathname: new Map([[pathname, member]]),
     };
-    expect(
-      conflictingParameters(store, pathname, pathname, { category: '', nxtPcategory: 'sale' }),
-    ).toStrictEqual({
+    const target = { pathname, query: { category: '', nxtPcategory: 'sale' } };
+    const asked = { url: new URL('/shop/sale?category=', ORIGIN), rewrite: undefined };
+    expect(resolvedOf(store, pathname, target, asked).parameters).toStrictEqual({
       params: { category: 'sale' },
       query: { category: '' },
     });
@@ -249,7 +248,8 @@ describe('search keys that also name dynamic segments', () => {
     const store = deployment({ route, kind: 'pages' });
     const pathname = `/_next/data/${BUILD_ID}/report/sale.json`;
     const query = { category: 'books', nxtPcategory: 'sale', sort: 'new' };
-    expect(conflictingParameters(store, route, pathname, query)).toStrictEqual({
+    const asked = { url: new URL(pathname, ORIGIN), rewrite: undefined };
+    expect(resolvedOf(store, route, { pathname, query }, asked).parameters).toStrictEqual({
       params: { category: 'sale' },
       query: { category: 'sale', sort: 'new' },
     });
@@ -290,6 +290,34 @@ describe('search keys that also name dynamic segments', () => {
       query: { category: '', sort: 'new' },
     });
   });
+
+  it.each([
+    { path: '/search?category=books', categories: ['books'] },
+    {
+      path: '/discover?category=books&category=music',
+      categories: ['books', 'music'],
+      feature: 'test',
+    },
+    { path: '/search/paper?category=books', categories: ['paper'] },
+    { path: '/search/paper/pen', categories: ['paper', 'pen'] },
+    { path: '/search/a%2Fb/pen?category=books', categories: ['a/b', 'pen'] },
+  ])(
+    'hands the edge App Router the query of runEdgeFunction for $path',
+    async ({ path, categories, feature }) => {
+      const built: Built = {
+        route: '/search/[[...category]]',
+        kind: 'app-page',
+        runtime: 'edge',
+        rewrites: [{ source: '/discover', destination: '/search?feature=test' }],
+      };
+      const { resolved } = await handedOver(built, path);
+      const url = new URL(resolved.url, ORIGIN);
+      expect(url.pathname).toBe(new URL(path, ORIGIN).pathname);
+      expect(url.searchParams.has('nxtPcategory')).toBe(false);
+      expect(url.searchParams.getAll('category')).toStrictEqual(categories);
+      expect(url.searchParams.get('feature')).toBe(feature ?? null);
+    },
+  );
 
   it('leaves the Pages API URL normalization to its own handler', async () => {
     const built: Built = { route: '/api/report/[category]', kind: 'pages-api' };

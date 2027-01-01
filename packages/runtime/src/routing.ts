@@ -92,9 +92,7 @@ function queryString(query: Record<string, string | string[]>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     const items = Array.isArray(value) ? value : [value];
-    for (const item of items) {
-      params.append(key, item);
-    }
+    for (const item of items) params.append(key, item);
   }
   const text = params.toString();
   return text === '' ? '' : `?${text}`;
@@ -604,7 +602,12 @@ export function landedRoute(
  */
 type Target = NonNullable<ResolveRoutesResult['invocationTarget']> & { separated?: true };
 
-function handlerUrl(store: Store, route: string, target: Target, asked: Asked): string {
+function handlerUrl(
+  store: Store,
+  { route, entrypoint }: { route: string; entrypoint: Entrypoint | undefined },
+  target: Target,
+  asked: Asked,
+): string {
   // A catch-all with an escaped slash is handed over as metadata, preserving its segment
   // boundaries. A prefixed query would override those arrays after decoding and splitting them
   // (RouteModule.prepare), so no route parameter is duplicated there for this render. Nor is one
@@ -619,7 +622,6 @@ function handlerUrl(store: Store, route: string, target: Target, asked: Asked): 
       : target.query;
   const { url } = asked;
   const { basePath, i18n } = store.manifest.config;
-  const entrypoint = answeringEntrypoint(store, route);
   if (
     entrypoint === undefined ||
     url.pathname === target.pathname ||
@@ -693,13 +695,14 @@ export function askedOf(
 
 function separateParameters(
   store: Store,
-  route: string,
+  entry: Entrypoint | undefined,
   pathname: string,
   query: Readonly<Record<string, unknown>>,
 ): RenderParameters | undefined {
-  const collision = conflictingParameters(store, route, pathname, query);
+  if (entry === undefined) return undefined;
+  const collision = conflictingParameters(store, entry, pathname, query);
   if (collision !== undefined) return collision;
-  const params = appRouteParameters(store, route, pathname);
+  const params = appRouteParameters(store, entry.pathname, pathname);
   return params === undefined ? undefined : { params, query: renderQuery(query) };
 }
 
@@ -730,16 +733,23 @@ export function resolvedOf(
       url: `${target.pathname}${queryString(renderQuery(target.query))}`,
     };
   }
-  const separate = separateParameters(store, page, requestPathname, target.query);
+  const entry = answeringEntrypoint(store, page);
+  const separate = separateParameters(store, entry, requestPathname, target.query);
+  const pathname = prerenderedName(store, page, requestPathname);
+  // runEdgeFunction puts matched parameters over the query in the URL itself. Edge SSR
+  // prepares a new WebNextRequest from that URL, including one key per catch-all segment.
+  if (separate !== undefined && entry?.runtime === 'edge') {
+    return { route: page, pathname, url: `${asked.url.pathname}${queryString(separate.query)}` };
+  }
   const params = separate?.params;
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
-  const pathname = prerenderedName(store, page, requestPathname);
-  const unresolved = readsAsUnresolved(store, page, pathname, params ?? spelled);
+  const picked = params ?? spelled;
+  const unresolved = readsAsUnresolved(store, page, pathname, picked);
   const url = handlerUrl(
     store,
-    page,
-    params === undefined && spelled === undefined ? target : { ...target, separated: true },
+    { route: page, entrypoint: entry },
+    picked === undefined ? target : { ...target, separated: true },
     asked,
   );
   // A handler reads its parameters off the path it is handed, which behind a rewrite is the one the
