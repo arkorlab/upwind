@@ -130,7 +130,7 @@ catalog:
   # In 1.5 and 1.6, chunk.imports includes lazy requires of optional ws addons, which the
   # adapter would reject as startup imports. These versions also miss tsconfig paths in a
   # cache host under .upwind/deploy.
-  rolldown: 1.4.0
+  rolldown: 1.6.0
   smol-toml: 1.9.1
   # Reads a project's pnpm-workspace.yaml in `upwind migrate`, beside jsonc-parser and smol-toml.
   yaml: 2.9.1
