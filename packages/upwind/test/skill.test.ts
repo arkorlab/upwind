@@ -34,24 +34,22 @@ function commandLines(): { runs: boolean; command: string; options: string[] }[]
   const spans = pieces
     .filter((_, index) => index % 2 === 0)
     .flatMap((prose) => prose.split('`').filter((_, index) => index % 2 === 1));
-  return (
-    [...blocks, ...spans]
-      .flatMap((text) => text.split('\n'))
-      .map((line) => {
-        const words = line.trim().split(' ');
-        const at = words.findLastIndex((word) => /^(?:\S*\/\.bin\/)?upwind(?:@|$)/u.test(word));
-        const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
-        return {
-          // `create upwind` is another package's command.
-          runs: at !== -1 && words[at - 1] !== 'create',
-          command: words[at + 1] ?? '',
-          options: options.map((option) => option.slice('--'.length)),
-        };
-      })
-      // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
-      // that a misspelt command is reported and not passed over.
-      .filter(({ runs, command }) => runs && !/^(?:$|<|--)/u.test(command))
-  );
+  return [...blocks, ...spans]
+    .flatMap((text) => text.split('\n'))
+    .map((line) => {
+      const words = line.trim().split(' ');
+      const at = words.findLastIndex((word) => /^(?:\S*\/\.bin\/)?upwind(?:@|$)/u.test(word));
+      const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
+      return {
+        // `create upwind` is another package's command.
+        runs: at !== -1 && words[at - 1] !== 'create',
+        command: words[at + 1] ?? '',
+        options: options.map((option) => option.slice('--'.length)),
+      };
+    })
+    // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
+    // that a misspelt command is reported and not passed over.
+    .filter(({ runs, command }) => runs && !/^(?:$|<|--)/u.test(command));
 }
 
 describe('the Agent Skill', () => {

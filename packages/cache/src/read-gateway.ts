@@ -50,70 +50,65 @@ function readAuthOf(host: AuthorityHost): MiddlewareHandler<ReadEnv> {
 
 /** The read gateway under what a host decided for its authority; made once, at module scope. */
 export function createReadGateway(host: AuthorityHost): Hono<ReadEnv> {
-  return (
-    new Hono<ReadEnv>()
-      .onError((_error, c) => fail(c, 'internal', 'internal error'))
-      .notFound((c) => fail(c, 'not_found', 'no such endpoint'))
-      .get(`/${GATEWAY_API_VERSION}/healthz`, (c) => c.json({ ok: true as const }))
-      .use(`${SCOPE_PREFIX}/*`, readAuthOf(host))
-      // Not `zValidator`: it parses whatever arrives before anything has measured it, in the one
-      // isolate every deployment's reads share.
-      .post(`${SCOPE_PREFIX}/data/get`, async (c) => {
-        const request = await readRequest(c, dataGetRequestSchema, ENTRY_BODY_BYTES);
-        if (request instanceof Response) {
-          return request;
-        }
-        const scopeId = c.get('scopeId');
-        // Beside the record, once the body is in, as the authority's gateway reads it: a marker read
-        // before a body that took long would say where the scope stood before the record was read.
-        const [record, retired] = await Promise.all([
-          readDataRecord(c.env.CACHE_STATE, scopeId, request),
-          scopeRetired(c.env.CACHE_STATE, scopeId),
-        ]);
-        if (retired) {
-          return fail(c, 'scope_retired', 'the scope is retired');
-        }
-        if (record === undefined) {
-          return fail(c, 'not_found', 'no record for the key');
-        }
-        meterRead(host, scopeId, dataReadBytes(record));
-        return ok(c, record);
-      })
-      // A tag read opens nothing, so the marker guards nothing there, and the render judging a value
-      // it read would wait for it.
-      .post(`${SCOPE_PREFIX}/tags/get`, async (c) => {
-        const request = await readRequest(c, tagsGetRequestSchema, TAGS_BODY_BYTES);
-        return request instanceof Response
-          ? request
-          : ok(c, await readTagRecords(c.env.CACHE_STATE, c.get('scopeId'), request.tags));
-      })
-      .get(`${SCOPE_PREFIX}/entries/:entryId/record`, async (c) => {
-        const scopeId = c.get('scopeId');
-        const entryId = c.req.param('entryId');
-        const key = kvGenerationKey(scopeId, entryId);
-        const reading = readRecordAnswer(c.env.CACHE_STATE, key, scopeId, entryId);
-        let record: RecordAnswer | undefined;
-        let retired: boolean;
-        try {
-          [record, retired] = await Promise.all([
-            reading,
-            scopeRetired(c.env.CACHE_STATE, scopeId),
-          ]);
-        } catch (error) {
-          dropRecordWhenRead(reading);
-          throw error;
-        }
-        if (retired) {
-          dropRecordAnswer(record);
-          return fail(c, 'scope_retired', 'the scope is retired');
-        }
-        if (record === undefined) {
-          return fail(c, 'not_found', 'no delivery record for the entry');
-        }
-        meterRead(host, scopeId, record.byteLength);
-        return recordResponse(record);
-      })
-  );
+  return new Hono<ReadEnv>()
+    .onError((_error, c) => fail(c, 'internal', 'internal error'))
+    .notFound((c) => fail(c, 'not_found', 'no such endpoint'))
+    .get(`/${GATEWAY_API_VERSION}/healthz`, (c) => c.json({ ok: true as const }))
+    .use(`${SCOPE_PREFIX}/*`, readAuthOf(host))
+    // Not `zValidator`: it parses whatever arrives before anything has measured it, in the one
+    // isolate every deployment's reads share.
+    .post(`${SCOPE_PREFIX}/data/get`, async (c) => {
+      const request = await readRequest(c, dataGetRequestSchema, ENTRY_BODY_BYTES);
+      if (request instanceof Response) {
+        return request;
+      }
+      const scopeId = c.get('scopeId');
+      // Beside the record, once the body is in, as the authority's gateway reads it: a marker read
+      // before a body that took long would say where the scope stood before the record was read.
+      const [record, retired] = await Promise.all([
+        readDataRecord(c.env.CACHE_STATE, scopeId, request),
+        scopeRetired(c.env.CACHE_STATE, scopeId),
+      ]);
+      if (retired) {
+        return fail(c, 'scope_retired', 'the scope is retired');
+      }
+      if (record === undefined) {
+        return fail(c, 'not_found', 'no record for the key');
+      }
+      meterRead(host, scopeId, dataReadBytes(record));
+      return ok(c, record);
+    })
+    // A tag read opens nothing, so the marker guards nothing there, and the render judging a value
+    // it read would wait for it.
+    .post(`${SCOPE_PREFIX}/tags/get`, async (c) => {
+      const request = await readRequest(c, tagsGetRequestSchema, TAGS_BODY_BYTES);
+      return request instanceof Response
+        ? request
+        : ok(c, await readTagRecords(c.env.CACHE_STATE, c.get('scopeId'), request.tags));
+    })
+    .get(`${SCOPE_PREFIX}/entries/:entryId/record`, async (c) => {
+      const scopeId = c.get('scopeId');
+      const entryId = c.req.param('entryId');
+      const key = kvGenerationKey(scopeId, entryId);
+      const reading = readRecordAnswer(c.env.CACHE_STATE, key, scopeId, entryId);
+      let record: RecordAnswer | undefined;
+      let retired: boolean;
+      try {
+        [record, retired] = await Promise.all([reading, scopeRetired(c.env.CACHE_STATE, scopeId)]);
+      } catch (error) {
+        dropRecordWhenRead(reading);
+        throw error;
+      }
+      if (retired) {
+        dropRecordAnswer(record);
+        return fail(c, 'scope_retired', 'the scope is retired');
+      }
+      if (record === undefined) {
+        return fail(c, 'not_found', 'no delivery record for the entry');
+      }
+      meterRead(host, scopeId, record.byteLength);
+      return recordResponse(record);
+    });
 }
 
 /** The read gateway's Worker: the gateway, answering every read it is sent. */

@@ -26,9 +26,9 @@ Linux, Node.js **24.10 or later** (Upwind's own floor) and pnpm. Nothing to inst
 itself: its scripts are TypeScript that Node.js runs directly, with no dependency. Memory is read
 from `/proc`, so the harness refuses to start anywhere else.
 
-Each application names pnpm 12.18.0 in its `packageManager`, and another version of pnpm hands over
+Each application names pnpm 12.31.0 in its `packageManager`, and another version of pnpm hands over
 to that one each time it starts. OpenNext starts pnpm inside the time that is measured, so put
-12.18.0 itself first on `PATH` to leave that hand-over out of its number.
+12.31.0 itself first on `PATH` to leave that hand-over out of its number.
 
 ```sh
 cd benchmarks/build-comparison
@@ -129,7 +129,7 @@ every `pnpm run`. The `node_modules` is the one pnpm lays out by default, links 
 | Target     | What builds                                                                                                      | Build command                                                   | Served locally by                                       |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
 | `next`     | Next.js 16.5.3, Turbopack. The reference for behaviour.                                                          | `next build`                                                    | `next start`, on Node.js                                |
-| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.9.0 on Next.js's Adapter API.               | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
+| `upwind`   | The same `next build`, with the published `@stayingupwind/adapter` 0.11.0 on Next.js's Adapter API.              | `upwind build`                                                  | `upwind preview`: edge, cache and Function in `workerd` |
 | `opennext` | The same `next build` with standalone output, post-processed by `@opennextjs/cloudflare` 1.21.2 into one Worker. | `opennextjs-cloudflare build`, then `wrangler deploy --dry-run` | `opennextjs-cloudflare preview`: `wrangler dev`         |
 | `vinext`   | vinext 1.4.9: the Next.js API surface as a Vite plugin. Next.js is not installed.                                | `vite build`                                                    | `vite preview`, running the built Worker in `workerd`   |
 
