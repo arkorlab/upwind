@@ -1,19 +1,10 @@
 import { nowMs } from './clock.ts';
 import { HeldTags } from './held-tags.ts';
+import type { CompletedRender } from './publishing.ts';
 import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
 import type { StaticRender } from './static-pages.ts';
 
 const SERVER_ERROR = 500;
-
-export interface CompletedRender {
-  readonly render: StaticRender;
-  readonly observedTagRevision: number;
-  readonly observedLosses: number;
-  readonly observedAt: number;
-  readonly held: HeldTags;
-  readonly began: number;
-  readonly at: number;
-}
 
 type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
 

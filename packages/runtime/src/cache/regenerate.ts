@@ -18,8 +18,8 @@ import {
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
-import { firstRoute, type CompletedRender } from './first-route.ts';
-import { generationTags, generationTagValues } from './generation-tags.ts';
+import { firstRoute } from './first-route.ts';
+import { generationTags } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
 import {
   type AttemptOutcome,
@@ -46,6 +46,7 @@ import {
   answeringAtOnce,
   answeringUntilSettled,
   answeringWhenSuperseded,
+  type CompletedRender,
   givingBack,
   lettingGo,
   publishingKeyOf,
@@ -598,7 +599,7 @@ async function withLease(
   const began = performance.now();
   const stopHeartbeat = heartbeat(input, lease);
   if (first !== undefined) {
-    return publishRender(input, lease, first, { key, stopHeartbeat, share: true });
+    return publishRender(input, lease, first, { key, stopHeartbeat, share: 'after-pull' });
   }
   // What the render's reads were judged against, of each tag they were judged under (`HeldTags`).
   const held = new HeldTags();
@@ -650,7 +651,7 @@ async function withLease(
       began,
       at: nowMs(),
     },
-    { key, stopHeartbeat, share: viewed },
+    { key, stopHeartbeat, share: viewed ? 'now' : 'never' },
   );
 }
 
@@ -659,32 +660,26 @@ function publishRender(
   input: RegenerationInput,
   lease: Leased,
   completed: CompletedRender,
-  options: { readonly key: string; readonly stopHeartbeat: () => void; readonly share: boolean },
+  options: {
+    readonly key: string;
+    readonly stopHeartbeat: () => void;
+    readonly share: 'now' | 'never' | 'after-pull';
+  },
 ): RegenerationOutcome {
-  const { runtime, target } = input;
-  const { render, observedAt, observedTagRevision, observedLosses, held } = completed;
+  const { runtime } = input;
   // What this isolate holds of the entry is the generation the render replaces. Let go of it with
   // the answer rather than with the commit, so that a request after the answer asks the host —
   // which says the same until the commit has landed, and the replacement from then on — however
   // long this isolate then takes to hear the commit answered.
   forgetRecord(runtime, lease.entryId);
   const publishing = publish(input, lease, completed, options.stopHeartbeat);
-  const published = options.share
-    ? answeringUntilSettled(
-        runtime,
-        options.key,
-        {
-          render: { ...render, headers: generationHeadersFor(target.descriptor.kind, render) },
-          attemptId: lease.attemptId,
-          tags: [...generationTagValues(target.descriptor, render, lease.entryId, target.isClass)],
-          observedTagRevision,
-          observedLosses,
-          held,
-          observedAt,
+  const published =
+    options.share === 'never'
+      ? publishing
+      : answeringUntilSettled(input, lease, completed, {
+          key: options.key,
+          renderedBeforePull: options.share === 'after-pull',
           published: publishing,
-        },
-        publishing,
-      )
-    : publishing;
-  return { kind: 'accepted', render, published };
+        });
+  return { kind: 'accepted', render: completed.render, published };
 }

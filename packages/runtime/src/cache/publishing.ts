@@ -3,9 +3,13 @@ import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
 import { entryIdOf } from './current.ts';
+import { generationTagValues } from './generation-tags.ts';
+import type { HeldTags } from './held-tags.ts';
 import type { AttemptReason, CurrentSummary } from './host.ts';
-import { JUDGED_REASONS, namesStanding } from './lease.ts';
+import { JUDGED_REASONS, type Leased, namesStanding } from './lease.ts';
+import type { PublishOutcome, RegenerationInput } from './regenerate.ts';
 import type { CacheRuntime, GivenBack, Publishing } from './runtime.ts';
+import { generationHeadersFor, type StaticRender } from './static-pages.ts';
 import { refusedTags } from './tag-bounds.ts';
 
 /**
@@ -177,7 +181,10 @@ export function answeringAtOnce(
   // An unbuilt GET can already hold the lease while its pull is still out. Its render time
   // bounds the hold but cannot by itself establish that the isolate has a current view.
   const now = nowMs();
-  if (now - publishing.observedAt >= runtime.holdMs || !runtime.tags.syncedWithinHold(now)) {
+  if (
+    now - publishing.observedAt >= runtime.holdMs ||
+    (publishing.renderedBeforePull === true && !runtime.tags.syncedWithinHold(now))
+  ) {
     return undefined;
   }
   return unmovedSince(runtime, publishing) ? publishing : undefined;
@@ -423,6 +430,17 @@ export async function givingBack(
   await returned;
 }
 
+/** The completed render and the view its reads were actually made against. */
+export interface CompletedRender {
+  readonly render: StaticRender;
+  readonly observedTagRevision: number;
+  readonly observedLosses: number;
+  readonly observedAt: number;
+  readonly held: HeldTags;
+  readonly began: number;
+  readonly at: number;
+}
+
 /**
  * `published`, the render it publishes answering the isolate's requests that would regenerate the
  * entry until it has settled, or until the isolate lets go of the render sooner (`publishing`).
@@ -430,12 +448,31 @@ export async function givingBack(
  * (`refusedTags`): its publish refuses it before anything is sent, and nothing after it is
  * answered with it.
  */
-export async function answeringUntilSettled<T>(
-  runtime: CacheRuntime,
-  entryId: string,
-  own: Publishing,
-  published: Promise<T>,
-): Promise<T> {
+export async function answeringUntilSettled(
+  { runtime, target }: RegenerationInput,
+  lease: Leased,
+  { render, observedTagRevision, observedLosses, held, observedAt }: CompletedRender,
+  {
+    key: entryId,
+    renderedBeforePull,
+    published,
+  }: {
+    readonly key: string;
+    readonly renderedBeforePull: boolean;
+    readonly published: Promise<PublishOutcome>;
+  },
+): Promise<PublishOutcome> {
+  const own: Publishing = {
+    render: { ...render, headers: generationHeadersFor(target.descriptor.kind, render) },
+    attemptId: lease.attemptId,
+    tags: [...generationTagValues(target.descriptor, render, lease.entryId, target.isClass)],
+    observedTagRevision,
+    observedLosses,
+    held,
+    observedAt,
+    ...(renderedBeforePull && { renderedBeforePull }),
+    published,
+  };
   if (refusedTags(own.tags) !== undefined) {
     return published;
   }
