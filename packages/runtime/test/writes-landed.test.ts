@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RequestWrites } from '../src/cache/context.ts';
+import { bufferedGet } from '../src/held-end.ts';
 import { keepsItsLength } from '../src/kept-length.ts';
+import { withHeadersChanged } from '../src/reframe.ts';
 import { concatShell, WRITES_LAND_WITHIN_MS, withWritesLanded } from '../src/serve.ts';
 
 // The bridge is Cloudflare's alone, and nothing here renders through it.
@@ -171,6 +173,29 @@ describe('a response ended after its request’s cache writes', () => {
 
     expect(held.status).toBe(410);
     expect(held.headers.get('x-kept')).toBe('1');
+  });
+
+  it('sends the complete GET body without piping it through another stream', async () => {
+    const writes = new RequestWrites();
+    const answer = bufferedGet(Response.json({ ready: true }));
+    const updated = withHeadersChanged(answer, (headers) => {
+      headers.set('x-nextjs-cache', 'MISS');
+    });
+    const sent = await withWritesLanded(updated, writes);
+    expect(sent.body).toBe(updated.body);
+    await expect(sent.json()).resolves.toStrictEqual({ ready: true });
+    await expect(writes.ended).resolves.toBeUndefined();
+  });
+
+  it('still waits for a separate data write at the end of a buffered GET', async () => {
+    const writes = new RequestWrites();
+    const write = deferred();
+    writes.add(write.promise);
+    const sent = await withWritesLanded(bufferedGet(new Response('done')), writes);
+    const read = sent.text();
+    await expect(settledYet(read)).resolves.toBe(false);
+    write.resolve();
+    await expect(read).resolves.toBe('done');
   });
 
   /** Its end is its headers: a redirect, or a `204`, made after a write. */

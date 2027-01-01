@@ -13,6 +13,7 @@ import {
 import { servable } from './cache/servable.ts';
 import { foundDynamic } from './dynamic-misses.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { bufferedGet } from './held-end.ts';
 import { type Withheld, withheldFrom } from './incoming.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -20,6 +21,7 @@ import {
   answerHeaders,
   PAGES_DATA,
   type Representation,
+  ROUTE_BODY,
   SEGMENT_PREFIX,
 } from './representations.ts';
 import { entryParameters, resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
@@ -102,7 +104,8 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
     return new Response(null, { status, headers });
   }
   if (answer.postponed === undefined) {
-    return new Response(answer.body as BodyInit, { status, headers });
+    const complete = new Response(answer.body as BodyInit, { status, headers });
+    return answer.representation === ROUTE_BODY ? bufferedGet(complete) : complete;
   }
   const rest = resume({ input, handler, postponed: answer.postponed, url: answer.url });
   return new Response(concatShell(answer.body, rest), { status, headers });
@@ -272,7 +275,7 @@ export async function renderPrivateRoute(
   });
   // Use the usual output filter, restoring only real cookies from the live response. Leave
   // them as separate fields so that a comma in an Expires attribute stays with its cookie.
-  const allowed = answerHeaders('route-body', Object.fromEntries(response.headers), false);
+  const allowed = answerHeaders(ROUTE_BODY, Object.fromEntries(response.headers), false);
   // The bridge streams this response as the handler encoded it. Only stored bytes lose the
   // original transmission's coding. Keep the live stream and its encoding together.
   const encoding = response.headers.get('content-encoding');
@@ -318,7 +321,7 @@ async function streamForVisitor(
     releaseStream(response.body, 'dynamic here: the usual path answers');
     return undefined;
   }
-  if (want.representation === 'route-body' && response.headers.has(SET_COOKIE)) {
+  if (want.representation === ROUTE_BODY && response.headers.has(SET_COOKIE)) {
     releaseStream(response.body, 'the cookie-setting handler needs the original request');
     return renderPrivateRoute(input, target.handler, want.url);
   }

@@ -102,11 +102,11 @@ export interface Publishing {
   readonly freshUntil?: number;
   /** A first GET needs a current pull until the authority confirms its generation. */
   readonly needsCurrentPull?: boolean;
-  /** A first empty GET can already have sent its headers before learning who holds the lease. */
+  /** A first GET can already have closed its response before learning who holds the lease. */
   readonly leasing?: Promise<unknown>;
   /**
    * The publish itself, settled once the host has answered its commit: what a request answered from
-   * the render waits for where the entry had no generation (`holdFirstPublish`), as the request the
+   * a page render waits for where the entry had no generation (`holdFirstPublish`), as the request the
    * render was made for does, and what says which generation the render became (`generationId`,
    * where it was published). Never rejects.
    */

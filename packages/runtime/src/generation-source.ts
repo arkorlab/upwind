@@ -1,3 +1,5 @@
+import { normalizeRoutePathname, type RouteEntryDescriptor } from '@stayingupwind/core/cache';
+
 import type { Want } from './answers.ts';
 
 export interface GenerationSource extends Want {
@@ -39,4 +41,18 @@ export function wantOf(source: GenerationSource): Want {
     prefetch: source.prefetch,
     withheld: source.withheld,
   };
+}
+
+/**
+ * The same entry, as the cache keys it (`keyDescriptorFor`): a pathname with a trailing slash names
+ * the entry without one. The foreground regenerates the entry by the pathname the edge asked for,
+ * which keeps the slash in an application that keeps its pages there (`trailingSlash`); the usual
+ * path routes it without.
+ */
+export function sameEntry(a: RouteEntryDescriptor | undefined, b: RouteEntryDescriptor): boolean {
+  return (
+    a?.kind === b.kind &&
+    a.route === b.route &&
+    normalizeRoutePathname(a.pathname) === normalizeRoutePathname(b.pathname)
+  );
 }

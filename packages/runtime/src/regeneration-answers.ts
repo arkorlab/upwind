@@ -26,7 +26,7 @@ export function publishOf(outcome: RegenerationOutcome): Promise<unknown> | unde
 }
 
 /**
- * Hold the answer's end for the publish of an entry's first generation, as for the request's other
+ * Hold the answer's end for the publish of a page's first generation, as for the request's other
  * writes (`RequestWrites`): a request made once it was read whole reads the generation published,
  * rather than finding none and rendering a page of its own. An expired entry's regeneration holds
  * no answer so: the generation before it is there to be judged, and a publish behind a broad
@@ -34,12 +34,9 @@ export function publishOf(outcome: RegenerationOutcome): Promise<unknown> | unde
  * it is one the browser has not finished loading, prefetching about it, for as long as the hold.
  */
 export function holdFirstPublish(outcome: RegenerationOutcome, kind: RouteEntryKind): void {
-  // There is no end to hold separately from the first byte on an empty GET. Its publish is
-  // already in waitUntil. Do not make the headers wait for a regional lease and commit.
-  if (kind === 'app-route') {
-    if (outcome.kind === 'accepted' && outcome.render.html.byteLength === 0) return;
-    if (outcome.kind === 'busy' && outcome.publishing?.html.byteLength === 0) return;
-  }
+  // A GET's first render is retained in the publishing budget while waitUntil owns its
+  // publication. A client parsing the JSON needs the last byte just as much as the first.
+  if (kind === 'app-route') return;
   // A request answered from a render this isolate is publishing of the entry waits for that
   // publish as the request the render was made for does: its answer is the first generation's too.
   const published = publishOf(outcome);

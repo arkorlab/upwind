@@ -1,5 +1,6 @@
 import { nowMs } from './clock.ts';
 import { currentGenerationAfterResponse, freshHeldGeneration } from './current.ts';
+import { yieldFirstWrite } from './first-lease.ts';
 import { HeldTags } from './held-tags.ts';
 import {
   answeringAtOnce,
@@ -41,15 +42,19 @@ async function leaseFirst(
   input: RegenerationInput,
   start: Start,
   first: CompletedRender,
+  entryId: string | undefined,
 ): Promise<RegenerationOutcome> {
   try {
-    // A call begun while constructing the response still competes with its first bytes in
-    // workerd. Give the runtime a turn to send them. An empty answer ends with its headers,
-    // so ask for its lease immediately, without waiting for it, ahead of the next request.
-    if (first.render.html.byteLength > 0) {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
+    // The complete render is ready to send. Give workerd time to deliver it
+    // before asking the region. A follower needing a pull checks that render
+    // against its own pull before competing for the lease (checkFirstLease).
+    if (
+      entryId !== undefined &&
+      input.pendingGet === undefined &&
+      input.runtime.host.maxFirstGetBytes !== undefined &&
+      first.render.html.byteLength > 0
+    ) {
+      await yieldFirstWrite(input.runtime, entryId, first);
     }
     if (input.pendingGet !== undefined && !(await confirmedMiss(input, first)))
       return { kind: 'refused', reason: 'the original read did not confirm a miss' };
@@ -126,20 +131,19 @@ export async function firstRoute(
     began,
     at: nowMs(),
   };
-  const leasing = leaseFirst(input, start, first);
+  const leasing = leaseFirst(input, start, first, entryId);
   const completion = publishFirst(leasing);
-  // Two requests can both finish rendering before either has a lease. An empty response may
-  // already have ended before the tag pull comes back. Keep its status and headers available
-  // then too. Only a current view can let either answer another miss (answeringAtOnce).
+  // A second visitor may have read the whole response before the lease or tag pull arrives.
+  // Track the pending lease even then. Only a current view can let the render answer another
+  // miss (answeringAtOnce). An unfinished lookup has not established a miss yet.
   const published =
     entryId !== undefined &&
     input.pendingGet === undefined &&
-    (first.render.html.byteLength === 0 || runtime.tags.syncedWithinHold(first.at)) &&
     runtime.publishing.get(entryId) === undefined
       ? answeringUntilSettled(input, undefined, first, {
           key: entryId,
           renderedBeforePull: true,
-          ...(first.render.html.byteLength === 0 && { leasing }),
+          leasing,
           published: completion,
         })
       : completion;

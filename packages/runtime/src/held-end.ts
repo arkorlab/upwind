@@ -14,6 +14,19 @@ export interface HeldEnd {
  */
 const ends = new WeakMap<ReadableStream<Uint8Array>, HeldEnd>();
 
+// A complete Route Handler generation has already been read through EOF.
+// This marker follows its bytes across changes to response headers.
+const buffered = new WeakSet<ReadableStream<Uint8Array>>();
+
+export function bufferedGet(response: Response): Response {
+  if (response.body !== null) buffered.add(response.body);
+  return response;
+}
+
+export function isBufferedGet(body: ReadableStream<Uint8Array>): boolean {
+  return buffered.has(body);
+}
+
 /** `body`, whose end waits for what `end` is given. */
 export function withHeldEnd(
   body: ReadableStream<Uint8Array>,

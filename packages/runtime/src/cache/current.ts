@@ -414,10 +414,10 @@ export async function entryIdOf(
 ): Promise<string> {
   const key = JSON.stringify([descriptor.kind, descriptor.route, descriptor.pathname]);
   const known = runtime.entryIds.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const { entryId } = await deriveEntry(runtime.scopeId, descriptor);
+  if (known !== undefined) return known;
+  const entryId =
+    runtime.host.entryIdFor?.(runtime.scopeId, descriptor) ??
+    (await deriveEntry(runtime.scopeId, descriptor)).entryId;
   runtime.entryIds.set(key, entryId);
   return entryId;
 }
@@ -695,7 +695,7 @@ export async function lateGeneration(
 }
 
 /** The existing optional newer-record decision, within a background lookup's remaining lifetime. */
-async function finishLookup(
+export async function finishLookup(
   runtime: CacheRuntime,
   snapshot: {
     readonly entryId: string;

@@ -78,7 +78,14 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     });
     return context.run(async () => {
       const response = await serveRouteHandler(
-        { ...tables, cache, waitUntil, request, initURL: request.url, run: context.run },
+        {
+          ...tables,
+          cache,
+          waitUntil,
+          request,
+          initURL: request.url,
+          run: context.run,
+        },
         getStore(),
         { route, pathname: new URL(request.url).pathname, url: pathname },
       );
@@ -328,7 +335,7 @@ describe('static GET Route Handler generations', () => {
     },
   );
 
-  it('sends the first GET at the read deadline and publishes it only once absence is confirmed', async () => {
+  it('finishes the first GET at the read deadline and publishes it only once absence is confirmed', async () => {
     const { requestRoute, read, cache, pending, authority } = deployment();
     const gate = Promise.withResolvers<Uint8Array | undefined>();
     const copies = Promise.withResolvers<Uint8Array | undefined>();
@@ -357,7 +364,7 @@ describe('static GET Route Handler generations', () => {
         expect(first).toStrictEqual({ path, count: 1 });
       });
       expect({ finished, control }).toStrictEqual({
-        finished: false,
+        finished: true,
         control: 'private, no-store',
       });
       expect(cache.publishing.size).toBe(0);
@@ -525,7 +532,7 @@ describe('static GET Route Handler generations', () => {
     },
   );
 
-  it('answers the first GET before a regional lease or tag pull and publishes exactly those bytes', async () => {
+  it('finishes the first GET before a regional lease or tag pull and publishes exactly those bytes', async () => {
     const { requestRoute, cache, pending, authority, read } = deployment();
     const gate = Promise.withResolvers<true>();
     const start = cache.host.startAttempt.bind(cache.host);
@@ -552,7 +559,7 @@ describe('static GET Route Handler generations', () => {
       await vi.waitFor(() => {
         expect(body).toStrictEqual({ path: '/daily/new', count: 1 });
       });
-      expect(ended).toBe(false);
+      expect(ended).toBe(true);
       expect(authority.commits).toHaveLength(0);
     } finally {
       gate.resolve(true);
@@ -971,6 +978,81 @@ describe('static GET Route Handler generations', () => {
     expect(authority.commits).toHaveLength(1);
   });
 
+  it('lets a cold follower check its own tags and bounds the delay even under sustained reads', async () => {
+    const { cache, requestRoute, pending, authority } = deployment();
+    const lease = vi.spyOn(cache.host, 'startAttempt');
+    const pull = vi.spyOn(cache.host, 'tagsDelta');
+    const path = '/daily/burst';
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const first = await requestRoute(DAILY, path);
+      const body: unknown = await first.json();
+      expect(lease).not.toHaveBeenCalled();
+      expect(pull).not.toHaveBeenCalled();
+      for (let ms = 10; ms <= 240; ms += 10) {
+        await vi.advanceTimersByTimeAsync(10);
+        const next = await requestRoute(DAILY, path, NOW + ms);
+        await expect(next.json()).resolves.toStrictEqual(body);
+      }
+      expect(pull).toHaveBeenCalledTimes(1);
+      expect(lease).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10);
+    } finally {
+      vi.useRealTimers();
+    }
+    await Promise.all(pending);
+    expect(lease).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a first GET when the tag hold elapses between its response and lease', async () => {
+    const { cache, requestRoute, pending, authority } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const at = NOW + cache.holdMs - 1;
+    const path = '/daily/on-the-boundary';
+    const first = await requestRoute(DAILY, path, at);
+    const body: unknown = await first.json();
+    const second = await requestRoute(DAILY, path, at + 2);
+    const other: unknown = await second.json();
+    await Promise.all(pending);
+    expect(other).toStrictEqual(body);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it('rechecks the marks pulled across a hold boundary before sharing a pending GET', async () => {
+    const { cache, requestRoute, pending } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const at = NOW + cache.holdMs - 1;
+    const path = '/daily/pulled';
+    const gate = Promise.withResolvers<true>();
+    const requested = Promise.withResolvers<true>();
+    const start = cache.host.startAttempt.bind(cache.host);
+    vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
+      requested.resolve(true);
+      await gate.promise;
+      return start(input);
+    });
+    try {
+      const first = await requestRoute(DAILY, path, at);
+      const original: unknown = await first.json();
+      await requested.promise;
+      vi.spyOn(cache.host, 'tagsDelta').mockResolvedValue({
+        revision: 5,
+        floor: 0,
+        truncated: false,
+        tags: [{ value: '_N_T_/daily/pulled', revision: 5, staleAt: at + 1, hardExpireAt: at + 1 }],
+      });
+      const next = await requestRoute(DAILY, path, at + 2);
+      await expect(next.json()).resolves.not.toStrictEqual(original);
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+    } finally {
+      gate.resolve(true);
+      await Promise.all(pending);
+    }
+  });
+
   it('stops offering a short-lived GET while its lease is still on the way', async () => {
     const { cache, requestRoute, pending } = deployment();
     await cache.tags.sync(cache.host, NOW);
@@ -1074,20 +1156,27 @@ describe('static GET Route Handler generations', () => {
       return commit(...args);
     });
     const first = await requestRoute(DAILY, '/daily/new');
-    let second: Response;
+    let firstBody: string | undefined;
+    let secondBody: string | undefined;
+    const consume = async () => {
+      firstBody = await first.text();
+      const second = await requestRoute(DAILY, '/daily/new', NOW + 10);
+      secondBody = await second.text();
+    };
+    const received = consume();
     try {
       await vi.waitFor(() => {
         expect(held).toHaveBeenCalledTimes(1);
+        expect(firstBody).toBeDefined();
+        expect(secondBody).toBe(firstBody);
       });
-      second = await requestRoute(DAILY, '/daily/new', NOW + 10);
       expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
       expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
     } finally {
       gate.resolve(true);
       await Promise.all(pending);
     }
-    const body = await first.text();
-    await expect(second.text()).resolves.toBe(body);
+    await received;
     expect(authority.commits).toHaveLength(1);
   });
 
@@ -1222,6 +1311,28 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
     expect(authority.calls).not.toContain('POST /attempts');
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('checks for a nearby winner even after the authority recently saw no such route', async () => {
+    const { read, cache, authority, load } = deployment();
+    const { record, body } = await publishedElsewhere(authority, cache);
+    vi.spyOn(cache.host, 'absentFromScope').mockReturnValueOnce(true);
+    const primary = vi.spyOn(cache.host, 'readRecord');
+    vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValueOnce(record);
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
+    expect(primary).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('does not trust an absence after a mark in this isolate', async () => {
+    const { read, cache, authority } = deployment();
+    const { record, body } = await publishedElsewhere(authority, cache);
+    const hint = vi.spyOn(cache.host, 'absentFromScope').mockReturnValue(true);
+    cache.tags.applyLocal(['other'], { staleAt: NOW, hardExpireAt: NOW });
+    const primary = vi.spyOn(cache.host, 'readRecord').mockResolvedValueOnce(record);
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
+    expect(primary).toHaveBeenCalledTimes(1);
+    expect(hint).not.toHaveBeenCalled();
   });
 
   it('keeps a remote winner learned after the first bytes for the following GET', async () => {

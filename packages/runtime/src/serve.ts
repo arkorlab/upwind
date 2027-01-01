@@ -25,7 +25,7 @@ import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
 import type { Routed } from './handoff.ts';
-import { endAfter, type HeldEnd, withHeldEnd } from './held-end.ts';
+import { endAfter, type HeldEnd, isBufferedGet, withHeldEnd } from './held-end.ts';
 import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
 import { kindsOf } from './locale-tables.ts';
@@ -312,7 +312,8 @@ export function staticResponse(
  * included: it answers a prerendered route by handing the recorded body and headers to that same
  * `sendResponse`.
  */
-const ROUTE_FRAMING_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding'] as const;
+const CONTENT_LENGTH = 'content-length';
+const ROUTE_FRAMING_HEADERS = ['content-encoding', CONTENT_LENGTH, 'transfer-encoding'] as const;
 
 /**
  * A route handler's body as the build wrote it (`staticResponse`), without the framing its headers
@@ -700,13 +701,20 @@ export async function withWritesLanded(
     await writes.landed(WRITES_LAND_WITHIN_MS);
     return response;
   }
+  // Reading the bytes of a captured GET cannot enqueue any more writes.
+  // Forward the fixed body directly unless a separate data write needs its end.
+  if (!writes.pending && isBufferedGet(response.body)) {
+    await writes.landed(WRITES_LAND_WITHIN_MS);
+    response.headers.delete(CONTENT_LENGTH);
+    return response;
+  }
   const landed = (): Promise<void> => writes.landed(WRITES_LAND_WITHIN_MS);
   const body = endAfter(response.body, landed)
     ? response.body
     : response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: landed }));
   const held = new Response(body, response);
   if (!keptItsLength(response)) {
-    held.headers.delete('content-length');
+    held.headers.delete(CONTENT_LENGTH);
   }
   return held;
 }

@@ -19,6 +19,7 @@ import {
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
+import { checkFirstLease, requestFirstLease } from './first-lease.ts';
 import { firstRoute, stopOfferingFirst } from './first-route.ts';
 import { generationTags } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
@@ -352,12 +353,10 @@ interface Made {
 
 function commitRequest(
   input: RegenerationInput,
-  lease: Leased,
   render: StaticRender,
   made: Made,
-): CommitRequest {
+): Omit<CommitRequest, 'fencingToken'> {
   return {
-    fencingToken: lease.fencingToken,
     observedTagRevision: made.observedTagRevision,
     heldTagRevisions: made.heldTagRevisions,
     generation: {
@@ -387,6 +386,8 @@ function commitRequest(
  */
 export const TAG_SYNC_DEADLINE_MS = 10_000;
 
+export type PrepareCommit = typeof commitRequest;
+
 /**
  * Upload what the render made and commit it, behind whoever was answered from the render, and keep
  * the lease until the host has answered. Never throws: a publish that fails or is refused is
@@ -396,27 +397,30 @@ async function publish(
   input: RegenerationInput,
   lease: Leased,
   rendered: CompletedRender,
-  stopHeartbeat: () => void,
+  stopHeartbeat?: () => void,
 ): Promise<PublishOutcome> {
   const { runtime, target } = input;
   const { render, observedTagRevision, held, began, at } = rendered;
   let published: DecodedGenerationPack | undefined;
   try {
-    // Ahead of the uploads: a render the contract will not take is one whose outputs are not
-    // worth sending, and what says so is `generationTags`.
-    const tags = generationTags(target.descriptor, render, lease.entryId, target.isClass);
-    const uploads = await upload(input, lease, render);
-    // What the render's view held of each of its tags (`HeldTags`), its reads over with it.
-    const values = tags.map((tag) => tag.value);
-    const heldTagRevisions = held.of(values, observedTagRevision);
-    const made = { at, uploads, tags, observedTagRevision, heldTagRevisions };
-    const committed = await runtime.host.commit(
-      lease.attemptId,
-      commitRequest(input, lease, render, made),
-    );
+    let committed = lease.completed;
+    if (committed === undefined) {
+      // Do not upload the outputs of a generation that exceeds the tag limit.
+      const tags = generationTags(target.descriptor, render, lease.entryId, target.isClass);
+      const uploads = await upload(input, lease, render);
+      const heldTagRevisions = held.of(
+        tags.map((tag) => tag.value),
+        observedTagRevision,
+      );
+      const made = { at, uploads, tags, observedTagRevision, heldTagRevisions };
+      committed = await runtime.host.commit(lease.attemptId, {
+        ...commitRequest(input, render, made),
+        fencingToken: lease.fencingToken,
+      });
+    }
     if (committed.kind === 'published') {
       if (committed.standing === true && target.descriptor.kind === 'app-route') {
-        keepWrittenGet(runtime, lease);
+        keepWrittenGet(runtime, lease, rendered);
       }
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
       // A large record can stay in KV. Its revision still retires earlier copies on the edge.
@@ -434,9 +438,10 @@ async function publish(
     });
     return { kind: 'refused', reason: committed.reason };
   } catch (error) {
+    if (lease.completed !== undefined) return { kind: 'failed', error: detail(error) };
     return { kind: 'failed', error: await giveUp(input, lease, { error, began }) };
   } finally {
-    stopHeartbeat();
+    stopHeartbeat?.();
     // Whatever came of it. A read begun since the render let go of the entry may have kept the
     // generation it replaces; published, that is not what the host serves, and refused — another
     // attempt's won — or failed with its commit landed and the answer lost, it may not be either.
@@ -444,7 +449,9 @@ async function publish(
     // from now: a read would ask a host that may answer with the generation it replaced for as long
     // as its own cache keeps it.
     if (published === undefined) {
-      forgetRecord(runtime, lease.entryId);
+      // A later publication may have landed while the first commit was coming back.
+      if (lease.completed === undefined) forgetRecord(runtime, lease.entryId);
+      else forgetRecordBefore(runtime, lease.entryId, 1);
     } else {
       rememberRecord(runtime, lease.entryId, published);
     }
@@ -478,11 +485,10 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
   // Never let an inconclusive read start a lease beside another publication.
   if (kept !== undefined && input.pendingGet !== undefined) return { kind: 'busy' };
-  // When an empty GET has already ended but its pull is still out, check the outstanding
-  // lease as usual. A second speculative render could return different headers or status.
+  // A GET can already have ended while its pull is still out. Check the outstanding
+  // lease as usual. A second speculative render could return a different response.
   if (
-    kept?.attemptId === undefined &&
-    kept?.render.html.byteLength !== 0 &&
+    kept === undefined &&
     target.reason === 'miss' &&
     target.replaces === null &&
     target.descriptor.kind === 'app-route'
@@ -497,6 +503,35 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   const outcome = await withLease(input, entryId, kept);
   if (outcome.kind === 'accepted') input.waitUntil(outcome.published);
   return outcome;
+}
+
+async function acquire(
+  input: RegenerationInput,
+  entryId: string | undefined,
+  first?: CompletedRender,
+): Promise<AttemptOutcome | Extract<RegenerationOutcome, { kind: 'accepted' | 'refused' }>> {
+  const { runtime, target } = input;
+  let lease: AttemptOutcome;
+  try {
+    lease =
+      first === undefined
+        ? await runtime.host.startAttempt(attemptRequestOf(target))
+        : await requestFirstLease(input, entryId, first, commitRequest);
+  } catch (error) {
+    const reason =
+      error instanceof CacheHostError ? `${error.code}: ${error.message}` : detail(error);
+    const { pathname } = target.descriptor;
+    runtime.log('regeneration not started', { pathname, detail: reason });
+    return { kind: 'refused', reason };
+  }
+  if (first !== undefined) {
+    // A combined grant and commit leaves no live lease. Keep the original
+    // publishing entry until the record has been verified and installed.
+    if (lease.kind === 'leased' && lease.completed !== undefined)
+      return { kind: 'accepted', render: first.render, published: publish(input, lease, first) };
+    stopOfferingFirst(runtime, entryId, first);
+  }
+  return lease;
 }
 
 async function withLease(
@@ -520,20 +555,12 @@ async function withLease(
   // share the render, but its publication can claim no part of it.
   const synced = runtime.tags.sync(runtime.host, askedAt, { force: first === undefined });
   input.waitUntil(synced);
-  let lease: AttemptOutcome;
-  try {
-    lease = await runtime.host.startAttempt(attemptRequestOf(target));
-  } catch (error) {
-    const reason =
-      error instanceof CacheHostError ? `${error.code}: ${error.message}` : detail(error);
-    runtime.log('regeneration not started', {
-      pathname: target.descriptor.pathname,
-      detail: reason,
-    });
-    return { kind: 'refused', reason };
-  } finally {
-    if (first !== undefined) stopOfferingFirst(runtime, entryId, first);
+  if (entryId !== undefined && kept?.leasing !== undefined) {
+    const answer = await checkFirstLease(input, { kept, entryId, askedAt, synced });
+    if (answer !== undefined) return answer;
   }
+  const lease = await acquire(input, entryId, first);
+  if (lease.kind === 'refused' || lease.kind === 'accepted') return lease;
   // A pull of the tags asked for once the host's answer is in: what it has recorded since its word.
   const pullAfresh = (): Promise<boolean> => {
     const pulled = runtime.tags.sync(runtime.host, nowMs(), { force: true });

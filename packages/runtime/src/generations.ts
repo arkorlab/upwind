@@ -43,6 +43,7 @@ import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
 import { foundDynamic, foundPrivateRoute, rememberingDynamic } from './dynamic-misses.ts';
 import { nodeHandlerOf } from './entries.ts';
+import { initialLookup } from './first-get.ts';
 import {
   answerFromGeneration,
   answerFromLater,
@@ -53,7 +54,7 @@ import {
   renderRequest,
   type Wanted,
 } from './generation-answers.ts';
-import { type GenerationSource, wantOf } from './generation-source.ts';
+import { type GenerationSource, sameEntry, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
 import { lateLookup, lateRoute, renderedForLateRecord } from './late-record.ts';
 import {
@@ -362,20 +363,6 @@ function answerableEntry(input: RoutedInput, store: Store, source: GenerationSou
 }
 
 /**
- * The same entry, as the cache keys it (`keyDescriptorFor`): a pathname with a trailing slash names
- * the entry without one. The foreground regenerates the entry by the pathname the edge asked for,
- * which keeps the slash in an application that keeps its pages there (`trailingSlash`); the usual
- * path routes it without.
- */
-function sameEntry(a: RouteEntryDescriptor | undefined, b: RouteEntryDescriptor): boolean {
-  return (
-    a?.kind === b.kind &&
-    a.route === b.route &&
-    normalizeRoutePathname(a.pathname) === normalizeRoutePathname(b.pathname)
-  );
-}
-
-/**
  * A prefetch of a page or of one of its segments: asked for ahead of a navigation that may not
  * come.
  */
@@ -522,9 +509,10 @@ export async function serveFromGeneration(
     return undefined;
   }
   const { runtime, descriptor } = answerable;
-  const first = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
   const job: Job = { input, store, runtime, target: { descriptor, handler } };
   const want = wantOf(source);
+  const first = await initialLookup(job, source, want);
+  if (first instanceof Response) return first;
   // Only a record that came late, and only after an invalidation: everything else is answered as
   // the record it read says, with nothing more asked or waited for.
   const late = lateLookup(job, first, source);

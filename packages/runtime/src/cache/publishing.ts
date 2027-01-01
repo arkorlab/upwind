@@ -263,7 +263,7 @@ async function checkedHolder(held: Publishing, pull: Promise<boolean>): Promise<
   return pull;
 }
 
-/** A commit can omit the record bytes even for an empty GET. Its retained render still
+/** A commit can omit the record bytes for a GET. Its retained render still
  * belongs to the named attempt, but must never be mistaken for an active lease.
  */
 function fromAttempt(publishing: Publishing, holder: string): boolean {
@@ -465,10 +465,17 @@ export async function givingBack(
  * same budget. Retire the active lease, so it can answer only a miss, subject to all of
  * answeringAtOnce's tag and age checks, and never beyond the render's own freshness.
  */
-export function keepWrittenGet(runtime: CacheRuntime, lease: Leased): void {
+export function keepWrittenGet(
+  runtime: CacheRuntime,
+  lease: Leased,
+  render: CompletedRender,
+): void {
   const { entryId } = lease;
   const own = runtime.publishing.get(entryId);
-  if (own?.attemptId !== lease.attemptId || own.freshUntil === undefined || runtime.letGo.has(own))
+  if (own?.freshUntil === undefined || runtime.letGo.has(own)) return;
+  // A combined publication never exposed a separate attempt id. Compare
+  // the identity of that very render, not another visitor's pending lease.
+  if (lease.completed === undefined ? own.attemptId !== lease.attemptId : own.held !== render.held)
     return;
   const ttl = Math.min(own.observedAt + runtime.holdMs, own.freshUntil) - nowMs();
   // The authority has checked this generation's tags more recently than the pull that
