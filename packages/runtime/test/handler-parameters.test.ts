@@ -239,15 +239,37 @@ describe('search keys that also name dynamic segments', () => {
     'prepares optional catch-all $path independently of its query',
     async ({ path, params, query }) => {
       const route = '/search/[[...category]]';
-      expect(await readBy({ route, kind: 'app-page' }, path)).toStrictEqual({ params, query });
+      await expect(readBy({ route, kind: 'app-page' }, path)).resolves.toStrictEqual({
+        params,
+        query,
+      });
     },
   );
 
   it('keeps an empty search value beside a required segment', async () => {
     const built: Built = { route: '/shop/[category]', kind: 'app-page' };
-    expect(await readBy(built, '/shop/sale?category=&sort=new')).toStrictEqual({
+    await expect(readBy(built, '/shop/sale?category=&sort=new')).resolves.toStrictEqual({
       params: { category: 'sale' },
       query: { category: '', sort: 'new' },
+    });
+  });
+
+  it('leaves the Pages API URL normalization to its own handler', async () => {
+    const built: Built = { route: '/api/report/[category]', kind: 'pages-api' };
+    const result = await preparedFor(built, '/api/report/sale?category=books&sort=new');
+    expect(result.params).toStrictEqual({ category: 'sale' });
+    expect(result.url).toBe('/api/report/sale?sort=new');
+  });
+
+  it('preserves an empty search key and the query supplied by a configured rewrite', async () => {
+    const built: Built = {
+      route: '/shop/[category]',
+      kind: 'app-page',
+      rewrites: [{ source: '/visit/:category', destination: '/shop/:category?feature=test' }],
+    };
+    await expect(readBy(built, '/visit/sale?category=&sort=new')).resolves.toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '', sort: 'new', feature: 'test' },
     });
   });
 

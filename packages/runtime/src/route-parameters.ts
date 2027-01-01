@@ -9,7 +9,7 @@ import {
 import { builtNameOf, keyedParameters, requestPathOf } from '@stayingupwind/core/manifest';
 
 import { resumeUrl } from './incoming.ts';
-import { handlerQuery, renderQuery } from './render-query.ts';
+import { handlerQuery, hasParameterCollision, renderQuery } from './render-query.ts';
 import type { RenderParameters } from './serve.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
 import { entrypointKindOf, findShell, type Store, unlocalizedRouteOf } from './store.ts';
@@ -363,19 +363,6 @@ function metadataParameters(
   );
 }
 
-/** A client key also named by a prefixed route parameter, including an omitted catch-all. */
-function hasCollision(query: Readonly<Record<string, unknown>>): boolean {
-  for (const key in query) {
-    if (
-      key.startsWith('nxtP') &&
-      key.length > 'nxtP'.length &&
-      Object.hasOwn(query, key.slice('nxtP'.length))
-    )
-      return true;
-  }
-  return false;
-}
-
 /**
  * RouteModule.prepare consumes nxtP values before restoring the original query. It loses an
  * empty value on either side. As for an escaped catch-all, hand over the two inputs separately.
@@ -388,19 +375,18 @@ export function conflictingParameters(
   pathname: string,
   query: Readonly<Record<string, unknown>>,
 ): RenderParameters | undefined {
-  if (!route.includes('[') || !hasCollision(query)) return undefined;
+  if (!route.includes('[') || !hasParameterCollision(query)) return undefined;
   const { buildId, config } = store.manifest;
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entry = store.manifest.entrypoints.find((item) => item.pathname === template);
+  // Pages API requests keep the matched key out of req.url even when its values differ.
   if (entry === undefined || entry.runtime === 'edge') return undefined;
-  const pages = entry.kind === 'pages' || entry.kind === 'pages-api';
+  if (entry.kind !== 'app-page' && entry.kind !== 'pages') return undefined;
+  const pages = entry.kind === 'pages';
   const page = (path: string): string =>
     pages ? (pageOfDataPathname(buildId, config.basePath, path) ?? path) : path;
-  const named = segmentedParameters(store, page(template), page(pathname), {
-    kind: entry.kind,
-    built: false,
-    all: true,
-  });
+  const reading = { kind: entry.kind, built: false, all: true };
+  const named = segmentedParameters(store, page(template), page(pathname), reading);
   if (named === undefined) return undefined;
   const params = metadataParameters(named);
   const search = renderQuery(query);

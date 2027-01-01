@@ -61,6 +61,20 @@ export function withRouteParameters(
   return search === '' ? `?${added}` : `${search}&${added}`;
 }
 
+/** A client key also named by a prefixed route parameter, including an omitted catch-all. */
+export function hasParameterCollision(query: Readonly<Record<string, unknown>>): boolean {
+  for (const key in query) {
+    if (
+      key.startsWith('nxtP') &&
+      key.length > 'nxtP'.length &&
+      Object.hasOwn(query, key.slice('nxtP'.length))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The final search query for an escaped catch-all render. Next.js applies configured rewrites
  * again, but its prefixed query protocol cannot preserve a one-element catch-all array. Give it

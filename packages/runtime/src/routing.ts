@@ -53,7 +53,7 @@ import {
 import { markedCookies, resolveWithCookies } from './routing-cookies.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
-import { HTTP_OK } from './serve.ts';
+import { HTTP_OK, type RenderParameters } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
 /**
@@ -688,6 +688,18 @@ export function askedOf(
   return { url: new URL(initURL), rewrite: url };
 }
 
+function separateParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+  query: Readonly<Record<string, unknown>>,
+): RenderParameters | undefined {
+  const collision = conflictingParameters(store, route, pathname, query);
+  if (collision !== undefined) return collision;
+  const params = appRouteParameters(store, route, pathname);
+  return params === undefined ? undefined : { params, query: renderQuery(query) };
+}
+
 /**
  * What routing resolved, as the build filed it. A page resolved under its spelling with a trailing
  * slash is that page. Whatever it resolved to, the URL is looked up without a trailing slash, as
@@ -715,8 +727,8 @@ export function resolvedOf(
       url: `${target.pathname}${queryString(renderQuery(target.query))}`,
     };
   }
-  const collision = conflictingParameters(store, page, requestPathname, target.query);
-  const params = collision?.params ?? appRouteParameters(store, page, requestPathname);
+  const separate = separateParameters(store, page, requestPathname, target.query);
+  const params = separate?.params;
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
   const pathname = prerenderedName(store, page, requestPathname);
@@ -734,11 +746,8 @@ export function resolvedOf(
     route: page,
     pathname,
     url,
-    ...(params !== undefined && {
-      parameters: {
-        params: unresolved ? resolvedParams(params) : params,
-        query: collision?.query ?? renderQuery(target.query),
-      },
+    ...(separate !== undefined && {
+      parameters: unresolved ? { ...separate, params: resolvedParams(separate.params) } : separate,
     }),
     ...(spelled !== undefined && {
       parameters: {
