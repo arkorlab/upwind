@@ -3,6 +3,7 @@ import {
   pagesDataPathnameUnder,
   type Prerender,
   queryDependent,
+  routeBodyUsesBuildHeaders,
   underBasePath,
 } from '@stayingupwind/core/bundle';
 import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
@@ -207,8 +208,8 @@ export async function servePagesData(
 /**
  * Next.js leaves a blocking fallback unclassified even when it classifies built GETs. Only
  * a route with outputs can have such a fallback. serveFromGeneration matches the pattern and
- * checks its bypasses before a read. A built body may answer even when there is no generation,
- * so its bypasses must be checked here too.
+ * checks its header and query dependencies before a read. A built body can answer without
+ * a generation, so check its dependencies and bypasses here too.
  */
 function reusableRouteBody(
   input: RoutedInput,
@@ -227,6 +228,7 @@ function reusableRouteBody(
     );
   }
   return (
+    routeBodyUsesBuildHeaders(built) &&
     !bypassesPrerender(store, input.request, built, resolved.url) &&
     !queryDependent(built, resolved.route, resolved.pathname)
   );

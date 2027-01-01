@@ -2,6 +2,7 @@ import {
   pagesDataPathnameUnder,
   type Prerender,
   queryDependent,
+  routeBodyUsesBuildHeaders,
   sharedShellPathname,
   terminalShellPathname,
 } from '@stayingupwind/core/bundle';
@@ -255,7 +256,8 @@ function manualEntry(
       };
     }
     // A request for a handler can only read a generation keyed by its full pathname.
-    if (!queryDependent(shell, shell.route, pathname)) return { shell, descriptor };
+    if (routeBodyUsesBuildHeaders(shell) && !queryDependent(shell, shell.route, pathname))
+      return { shell, descriptor };
   }
   // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
   if (onlyGenerated) return undefined;

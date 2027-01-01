@@ -14,6 +14,11 @@ const HTTP_OK = 200;
 const BUILD_HEADERS: ReadonlySet<string> = new Set(ROUTE_BODY_BUILD_HEADERS);
 const PRIVATE_CACHE_CONTROL = /(?:^|,)\s*(?:private|no-store)(?:[\s,=]|$)/iu;
 
+/** A GET's shared key names its path. An application header can vary the answer at that path. */
+export function routeBodyUsesBuildHeaders(page: Prerender): boolean {
+  return page.allowHeader?.every((name) => BUILD_HEADERS.has(name.toLowerCase())) ?? true;
+}
+
 /** A non-HTML media type: an HTML response keeps the document's own security policy. */
 function nonHtml(contentType: string): boolean {
   const type = contentType.split(';', 1)[0]?.trim().toLowerCase();
@@ -83,7 +88,7 @@ export function edgeServableRouteBodies(
       prerender.postponed === undefined &&
       (prerender.initialStatus ?? HTTP_OK) === HTTP_OK &&
       (prerender.allowQuery?.length ?? 0) === 0 &&
-      (prerender.allowHeader ?? []).every((name) => BUILD_HEADERS.has(name.toLowerCase())) &&
+      routeBodyUsesBuildHeaders(prerender) &&
       publicBody(bundle, prerender, patterns)
     );
   });

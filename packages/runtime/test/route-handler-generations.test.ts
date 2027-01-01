@@ -25,7 +25,8 @@ const LOCALIZED = '/fr/daily/[id]';
 const FEED = '/feed';
 const LIVE = '/live/[id]';
 const VARY = '/filtered/[id]';
-const routes = [DAILY, LOCALIZED, FEED, LIVE, VARY];
+const CATALOG = '/catalog/[id]';
+const routes = [DAILY, LOCALIZED, FEED, LIVE, VARY, CATALOG];
 const handler: NodeHandler = () => Promise.resolve();
 
 // Next.js classifies the built body, but emits a bodyless, unclassified output for the
@@ -51,6 +52,7 @@ function installManifest() {
       parentOutputId: DAILY,
       groupId: 2,
       allowQuery: ['nxtPid'],
+      allowHeader: ['Host', 'x-matched-path', 'x-prerender-revalidate'],
       bypassFor: [{ type: 'header', key: 'x-preview' }],
     },
     {
@@ -68,6 +70,27 @@ function installManifest() {
       parentOutputId: VARY,
       groupId: 3,
       allowQuery: ['nxtPid', 'language'],
+    },
+    {
+      id: CATALOG,
+      pathname: CATALOG,
+      route: CATALOG,
+      parentOutputId: CATALOG,
+      groupId: 4,
+      allowQuery: ['nxtPid'],
+      allowHeader: ['Host', 'X-Catalog-Language'],
+    },
+    {
+      id: '/catalog/built',
+      pathname: '/catalog/built',
+      route: CATALOG,
+      parentOutputId: CATALOG,
+      groupId: 4,
+      routeType: 'route',
+      compute: 'static',
+      response: 'complete',
+      body: { sha256: 'b'.repeat(64), byteLength: 4, contentType: 'application/json' },
+      allowHeader: ['x-catalog-language'],
     },
   ];
   const entrypoints = routes.map((id) => ({ id, pathname: id, kind: 'app-route' }));
@@ -224,6 +247,21 @@ describe('static GET Route Handler generations', () => {
     await expect(publish('/filtered/news')).rejects.toThrow('no page answers');
     expect(authority.calls).toStrictEqual([]);
   });
+
+  it.each(['/catalog/new', '/catalog/built'])(
+    'keeps a GET with an application header out of the shared cache at %s',
+    async (pathname) => {
+      const { read, publish, authority } = deployment();
+      const invoke = vi.mocked(invokeNodeHandler);
+      await read(CATALOG, pathname, NOW, { 'x-catalog-language': 'ja' });
+      await read(CATALOG, pathname, NOW + 500);
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(invoke.mock.calls[0]?.[0].request.headers.get('x-catalog-language')).toBe('ja');
+      expect(invoke.mock.calls[1]?.[0].request.headers.has('x-catalog-language')).toBe(false);
+      await expect(publish(pathname)).rejects.toThrow('no page answers');
+      expect(authority.calls).toStrictEqual([]);
+    },
+  );
 
   it('answers the first GET before a regional lease or tag pull and publishes exactly those bytes', async () => {
     const { requestRoute, cache, pending, authority, read } = deployment();

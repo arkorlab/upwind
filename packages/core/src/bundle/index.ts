@@ -163,7 +163,7 @@ export {
   DURABLE_OBJECT_SPLIT_BUNDLE_VERSION,
 } from './durable-objects.ts';
 
-export { edgeServableRouteBodies } from './route-bodies.ts';
+export { edgeServableRouteBodies, routeBodyUsesBuildHeaders } from './route-bodies.ts';
 
 export {
   type CloudflareWorkflowDeclaration,

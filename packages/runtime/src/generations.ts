@@ -1,4 +1,8 @@
-import { pagesDataPathnameUnder } from '@stayingupwind/core/bundle';
+import {
+  pagesDataPathnameUnder,
+  type Prerender,
+  routeBodyUsesBuildHeaders,
+} from '@stayingupwind/core/bundle';
 import {
   type InvalidationState,
   normalizeRoutePathname,
@@ -94,7 +98,9 @@ export function regenerateMode(request: Request): RegenerateMode | undefined {
 }
 
 /** Whether the cache may hold a generation of the entry made at request time. */
-function regenerable(descriptor: RouteEntryDescriptor): boolean {
+function regenerable(descriptor: RouteEntryDescriptor, shell: Prerender | undefined): boolean {
+  if (shell !== undefined && descriptor.kind === 'app-route')
+    return routeBodyUsesBuildHeaders(shell);
   return descriptor.kind !== 'pages' || !isClassShell(descriptor.pathname, descriptor.route);
 }
 
@@ -121,13 +127,9 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
     CACHE_ROUTE_HEADER,
     CACHE_ROUTE_ESCAPED_HEADER,
   );
-  if (route === undefined) {
-    return undefined;
-  }
+  if (route === undefined) return undefined;
   const handler = await nodeHandlerOf(input, route);
-  if (handler === undefined) {
-    return undefined;
-  }
+  if (handler === undefined) return undefined;
   const asked = foregroundPagesPathname(store, route, new URL(input.request.url).pathname);
   if (asked === undefined) return undefined;
   const member = input.request.headers.has(CACHE_UPGRADE_HEADER) && !isClassShell(asked, route);
@@ -139,7 +141,7 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
     return undefined;
   }
   const descriptor = descriptorFor(store, route, pathname);
-  return regenerable(descriptor) ? { descriptor, handler } : undefined;
+  return regenerable(descriptor, shell) ? { descriptor, handler } : undefined;
 }
 
 async function jobOf(input: RoutedInput, store: Store): Promise<Job | undefined> {
@@ -350,7 +352,7 @@ function answerableEntry(input: RoutedInput, store: Store, source: GenerationSou
     return;
   }
   const descriptor = descriptorFor(store, source.route, source.pathname);
-  return regenerable(descriptor) ? { runtime, descriptor } : undefined;
+  return regenerable(descriptor, shell) ? { runtime, descriptor } : undefined;
 }
 
 /**
