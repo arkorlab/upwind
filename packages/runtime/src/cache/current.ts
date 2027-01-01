@@ -518,7 +518,7 @@ export async function currentGeneration(
   let until: number | undefined;
   const waitedFrom = performance.now();
   try {
-    // A GET can use its last verified record once if the new read times out (previousRoute).
+    // A GET can use its last verified record once if the new read times out (lateRoute).
     // Keep it in the same byte budget until the read lands. A normal lookup still reads
     // through an elapsed hold, including a cached absence.
     const remembered = runtime.recordMemo.peek(entryId);

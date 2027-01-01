@@ -15,6 +15,7 @@ import {
   type CurrentGeneration,
   forgetRecord,
   forgetRecordBefore,
+  type PendingRecordLookup,
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
@@ -113,6 +114,8 @@ interface RegenerationTarget extends StaticRouteParameters {
 
 export interface RegenerationInput {
   readonly runtime: CacheRuntime;
+  /** An unlisted GET rendered while its original record read is still in flight. */
+  readonly pendingGet?: PendingRecordLookup | undefined;
   /** The request that asked, for its host and the headers the render may see. */
   readonly request: Request;
   readonly handler: NodeHandler;
@@ -473,6 +476,8 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   const atOnce = answeringAtOnce(runtime, target.reason, entryId);
   if (atOnce !== undefined)
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
+  // Never let an inconclusive read start a lease beside another publication.
+  if (kept !== undefined && input.pendingGet !== undefined) return { kind: 'busy' };
   // When an empty GET has already ended but its pull is still out, check the outstanding
   // lease as usual. A second speculative render could return different headers or status.
   if (

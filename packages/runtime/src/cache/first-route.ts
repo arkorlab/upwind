@@ -1,5 +1,5 @@
 import { nowMs } from './clock.ts';
-import { freshHeldGeneration } from './current.ts';
+import { currentGenerationAfterResponse, freshHeldGeneration } from './current.ts';
 import { HeldTags } from './held-tags.ts';
 import { answeringAtOnce, answeringUntilSettled, type CompletedRender } from './publishing.ts';
 import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
@@ -10,7 +10,33 @@ const SERVER_ERROR = 500;
 
 type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
 
-async function leaseFirst(start: Start, first: CompletedRender): Promise<RegenerationOutcome> {
+/**
+ * Only a completed miss can publish the first response. Join the original lookup behind
+ * the first bytes, within that read's own lifetime. No second primary read. A failure, an
+ * inconclusive copy or a read overtaken by a commit or invalidation leaves the render private.
+ */
+async function confirmedMiss(input: RegenerationInput): Promise<boolean> {
+  const { pendingGet, runtime, target, waitUntil } = input;
+  if (pendingGet === undefined) return false;
+  const found = await currentGenerationAfterResponse(
+    runtime,
+    target.descriptor,
+    waitUntil,
+    pendingGet,
+  );
+  return (
+    found.kind === 'none' &&
+    found.newerUnavailable !== true &&
+    !runtime.tags.knowsOfInvalidation &&
+    runtime.recordMemo.get(pendingGet.entryId) === null
+  );
+}
+
+async function leaseFirst(
+  input: RegenerationInput,
+  start: Start,
+  first: CompletedRender,
+): Promise<RegenerationOutcome> {
   try {
     // A call begun while constructing the response still competes with its first bytes in
     // workerd. Give the runtime a turn to send them. An empty answer ends with its headers,
@@ -20,6 +46,8 @@ async function leaseFirst(start: Start, first: CompletedRender): Promise<Regener
         setTimeout(resolve, 0);
       });
     }
+    if (input.pendingGet !== undefined && !(await confirmedMiss(input)))
+      return { kind: 'refused', reason: 'the original read did not confirm a miss' };
     return await start(first);
   } catch (error) {
     return { kind: 'failed', render: undefined, error: String(error) };
@@ -93,13 +121,14 @@ export async function firstRoute(
     began,
     at: nowMs(),
   };
-  const leasing = leaseFirst(start, first);
+  const leasing = leaseFirst(input, start, first);
   const completion = publishFirst(leasing);
   // Two requests can both finish rendering before either has a lease. An empty response may
   // already have ended before the tag pull comes back. Keep its status and headers available
   // then too. Only a current view can let either answer another miss (answeringAtOnce).
   const published =
     entryId !== undefined &&
+    input.pendingGet === undefined &&
     (first.render.html.byteLength === 0 || runtime.tags.syncedWithinHold(first.at)) &&
     runtime.publishing.get(entryId) === undefined
       ? answeringUntilSettled(input, undefined, first, {

@@ -214,6 +214,101 @@ describe('static GET Route Handler generations', () => {
     },
   );
 
+  it('sends the first GET at the read deadline and publishes it only once absence is confirmed', async () => {
+    const { requestRoute, read, cache, pending, authority } = deployment();
+    const gate = Promise.withResolvers<Uint8Array | undefined>();
+    const copies = Promise.withResolvers<Uint8Array | undefined>();
+    const host = vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+    const nearby = vi.spyOn(cache.host, 'readNewerRecord').mockReturnValueOnce(copies.promise);
+    const lease = vi.spyOn(cache.host, 'startAttempt');
+    vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+    const path = '/daily/new';
+    let first: unknown;
+    let finished = false;
+    let control: string | null | undefined;
+    async function receive(): Promise<void> {
+      const reply = await requestRoute(DAILY, path);
+      // A header rule runs after the route handler.
+      reply.headers.set('cache-control', 'public, s-maxage=3600');
+      const answer = keptUnshared(reply);
+      control = answer.headers.get('cache-control');
+      const reader = answer.body?.getReader();
+      if (reader === undefined) throw new Error('missing GET body');
+      first = JSON.parse(new TextDecoder().decode((await reader.read()).value));
+      finished = (await reader.read()).done;
+    }
+    const response = receive();
+    try {
+      await vi.waitFor(() => {
+        expect(first).toStrictEqual({ path, count: 1 });
+      });
+      expect({ finished, control }).toStrictEqual({
+        finished: false,
+        control: 'private, no-store',
+      });
+      expect(cache.publishing.size).toBe(0);
+      gate.resolve(undefined);
+      await vi.waitFor(() => {
+        expect(nearby).toHaveBeenCalledTimes(1);
+      });
+      expect(lease).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(undefined);
+      copies.resolve(undefined);
+      await response;
+      await Promise.all(pending);
+    }
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+    await expect(read(DAILY, path, NOW + 12_000)).resolves.toStrictEqual(first);
+  });
+
+  it.each(['record', 'copy', 'failed', 'inconclusive', 'invalidated', 'forgotten'] as const)(
+    'never publishes from a first GET with no confirmed late miss (%s)',
+    async (reason) => {
+      const { requestRoute, cache, pending, authority } = deployment();
+      const { record } = await publishedElsewhere(authority, cache);
+      const gate = Promise.withResolvers<Uint8Array | undefined>();
+      vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+      const nearby = vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValue(undefined);
+      const lease = vi.spyOn(cache.host, 'startAttempt');
+      vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+      const entry = await deriveEntry(SCOPE, {
+        kind: 'app-route',
+        route: DAILY,
+        pathname: '/daily/new',
+      });
+      const finish = {
+        record: () => {
+          gate.resolve(record);
+        },
+        copy: () => {
+          nearby.mockResolvedValueOnce(record);
+        },
+        failed: () => {
+          gate.reject(new Error('read failed'));
+        },
+        inconclusive: () => {
+          nearby.mockRejectedValueOnce(new Error('copy unavailable'));
+        },
+        invalidated: () => {
+          cache.tags.applyLocal(['_N_T_/daily/new'], { staleAt: NOW + 1, hardExpireAt: NOW + 1 });
+        },
+        forgotten: () => {
+          forgetRecord(cache, entry.entryId);
+        },
+      };
+      const response = await requestRoute(DAILY, '/daily/new');
+      finish[reason]();
+      gate.resolve(undefined);
+      await expect(response.json()).resolves.toStrictEqual({ path: '/daily/new', count: 1 });
+      await Promise.all(pending);
+      expect(lease).not.toHaveBeenCalled();
+      expect(authority.commits).toHaveLength(0);
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('serves a published response on a cold isolate without evaluating its handler', async () => {
     const first = deployment();
     await first.publish('/daily/new');

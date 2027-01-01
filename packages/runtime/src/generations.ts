@@ -55,7 +55,7 @@ import {
 } from './generation-answers.ts';
 import { type GenerationSource, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
-import { lateLookup, previousRoute, renderedForLateRecord } from './late-record.ts';
+import { lateLookup, lateRoute, renderedForLateRecord } from './late-record.ts';
 import {
   entryPathnameFor,
   firstFallbackMember,
@@ -169,6 +169,7 @@ function runJob(
     findShell(store, descriptor.route, descriptor.pathname);
   const regeneration = regenerate({
     runtime: job.runtime,
+    pendingGet: descriptor.kind === 'app-route' ? job.pending : undefined,
     request: input.request,
     handler: target.handler,
     target: {
@@ -689,7 +690,7 @@ function missedBy(job: Job, source: GenerationSource): GenerationSource['onMiss'
  * for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
  * replaces as its render is made, and the isolate's next request reads the host for it: answered
  * with the build's page where that read was late, a visitor was sent a page older than the one the
- * request before them was. A GET can still have its last fresh response (`previousRoute`).
+ * request before them was. A GET can still have its last fresh response (`lateRoute`).
  * A render left to the caller is the request's own, as at a miss (`onRenderLeft`).
  */
 async function answerUnavailable(
@@ -710,7 +711,8 @@ async function answerUnavailable(
   // found the entry dynamic here, and a dynamic render says nothing of the cache, as `answerMiss`
   // leaves such a look to the build's path without one.
   if (answered === undefined && once && missedBy(job, source) === 'render') {
-    if (want.representation === ROUTE_BODY) return previousRoute(job, lookup, { source, want });
+    if (want.representation === ROUTE_BODY)
+      return lateRoute(job, lookup, { source, want }, answerFirstRender);
     source.onRenderLeft?.();
   }
   return answered;

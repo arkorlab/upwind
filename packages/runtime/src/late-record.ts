@@ -3,7 +3,9 @@ import { nowMs } from './cache/clock.ts';
 import { type CurrentLookup, judged, lateGeneration } from './cache/current.ts';
 import { keepable, keptAnswer, renderRequest, type Wanted } from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { markKept } from './kept-mark.ts';
 import type { PartialFallbackJob as Job } from './partial-fallback.ts';
+import { withHeadersChanged } from './reframe.ts';
 import { answeredAtMiss } from './serve.ts';
 
 /**
@@ -38,12 +40,17 @@ const PREVIOUS_ROUTE_MS = 30_000;
  * revert to the stored response for the next. Only the same read, still out at the deadline,
  * can use the previous bytes once. A miss, failure, eviction, publication or known invalidation
  * rules them out. Respect the GET's own lifetime and keep the answer private to this request.
+ *
+ * With no record yet, a visitor would have to run the handler anyway. Use the normal static
+ * render for that first GET. It can be published only after the original read has come back
+ * and the nearer copy was checked too (`confirmedMiss`).
  */
-export function previousRoute(
+export async function lateRoute(
   job: Job,
   { entryId, pending }: Extract<CurrentLookup, { kind: 'unavailable' }>,
   wanted: Wanted,
-): Promise<Response | undefined> | undefined {
+  first: (job: Job, source: GenerationSource, want: Want) => Promise<Response | undefined>,
+): Promise<Response | undefined> {
   const { runtime } = job;
   if (
     pending === undefined ||
@@ -53,6 +60,11 @@ export function previousRoute(
     invalidatedSinceDeployed(job)
   )
     return undefined;
+  if (runtime.recordMemo.peek(entryId) === undefined && !runtime.publishing.has(entryId)) {
+    const answer = await first({ ...job, pending }, wanted.source, wanted.want);
+    // Even an explicit routing rule must not share the visitor's unconfirmed render.
+    return answer && withHeadersChanged(answer, markKept);
+  }
   const pack = runtime.recordMemo.takeStale(entryId, PREVIOUS_ROUTE_MS - runtime.holdMs);
   if (pack?.header.kind !== 'app-route' || pack.header.source !== 'runtime') return undefined;
   const current = { entryId, pack, validity: judged(runtime, pack, nowMs()) };
