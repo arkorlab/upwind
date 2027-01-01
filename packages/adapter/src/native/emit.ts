@@ -31,7 +31,7 @@ import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { emptied } from '../own-directories.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
-import { readProjectConfig } from '../project-config.ts';
+import { type ProjectConfig, readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
 import { carriesMaps } from '../source-maps.ts';
 import { collectStaticFiles } from '../static-files.ts';
@@ -370,6 +370,7 @@ async function emitNativeHost(outDir: string, plugin: Plugin): Promise<void> {
 export async function emitNativeDeployment(
   ctx: BuildContext,
   options: AdapterOptions & { readonly botPrerenders?: boolean },
+  buildProject?: ProjectConfig,
 ): Promise<void> {
   assertNativeOptions(options);
   const exported = isStaticExport(ctx.config);
@@ -381,7 +382,8 @@ export async function emitNativeDeployment(
   }
   const staging = path.join(ctx.projectDir, '.arkor');
   if (!exported) assertBuildPaths(ctx.projectDir, ctx.distDir, staging);
-  const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
+  const project =
+    buildProject ?? (await readProjectConfig(ctx.projectDir, options.hostConfigFiles));
   assertNativeProject(project);
   warnOfCronsNotRead(project, 'node');
   const outDir = path.join(await emptied(staging), 'node');

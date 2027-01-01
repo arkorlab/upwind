@@ -40,6 +40,8 @@ export declare const BUNDLE_FILE: 'bundle.json';
 
 /** What `upwind.config.ts`, `upwind.jsonc` and `upwind.json` are written in; use `satisfies`. */
 export interface UpwindConfig {
+  /** Run in order after the adapter's plugins, before Next.js compiles the production build. */
+  plugins?: readonly UpwindPlugin[] | undefined;
   crons?: { path: string; schedule: string }[] | undefined;
   rootRewriteHint?: string | undefined;
   documentRewriteHint?: { fromPrefix: string; toPrefix: string } | undefined;
@@ -93,6 +95,7 @@ export declare function readProjectConfig(
 interface ProjectConfig {
   /** The file the configuration came from, relative to the project directory. */
   readonly file: string | undefined;
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   readonly crons: readonly { path: string; schedule: string }[];
   /** How many cron jobs a `vercel.json` declares that are not read, where `file` names no `crons`. */
   readonly cronsNotRead?: number | undefined;

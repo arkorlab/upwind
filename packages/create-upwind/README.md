@@ -42,6 +42,7 @@ my-app
 ├── pnpm-workspace.yaml   (with pnpm, outside a workspace)
 ├── postcss.config.mjs
 ├── tsconfig.json
+├── upwind.config.ts      (next release)
 └── README.md
 ```
 
@@ -72,8 +73,13 @@ names the adapter in the environment; and `next.config.ts` names it too, so a pl
 from CI, from a script, from anything that has never heard of upwind — writes the same deployment
 bundle.
 
-**Tailwind 4 is set up** (`@import "tailwindcss";` and a PostCSS plugin, no config file). Nothing
-else is: no ESLint, no `src/`, no component library. `create-next-app --empty` is the shape.
+**Tailwind 4 is set up** (`@import "tailwindcss";` and a PostCSS plugin, no config file). The app
+has no ESLint, no `src/` and no component library.
+
+**Next release.** The template adds `phinbel` as a dev dependency and registers it in
+[`upwind.config.ts`](https://upwind.surf/docs/reference/configuration#plugins). Phinbel requires
+Node.js 24.10 or later. To disable Phinbel,
+remove `phinbel()` from `plugins` and delete its import.
 
 **`AGENTS.md` is Next.js's, word for word.** It carries the block Next.js writes to tell a coding
 agent that this major is not the one it was trained on, and where in `node_modules/next/dist/docs/`

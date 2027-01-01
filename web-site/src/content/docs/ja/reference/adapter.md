@@ -147,7 +147,7 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 
 ### plugins
 
-アダプターモジュールで `createAdapter` にプラグインを渡します。以下の例では、本番ビルドで `X-Powered-By` ヘッダーを無効にします。
+`createAdapter` に渡したプラグインは、Next.js が設定を読み込むたびに実行されます。本番ビルドでは [`upwind.config.ts`](/docs/reference/configuration#plugins) に登録したプラグインより先に実行されます。以下の例では、本番ビルドで `X-Powered-By` ヘッダーを無効にします。
 
 ```ts title="host-adapter.ts"
 import { createAdapter, type UpwindPlugin } from '@stayingupwind/adapter';
@@ -162,7 +162,7 @@ const headers = {
 export default createAdapter({ plugins: [headers] });
 ```
 
-`name` には空白だけではない名前を指定します。`modifyConfig` は省略できます。Next.js が設定を読み込むたびに、Upwind は各フックを登録順に呼び出し、返された Promise の完了を待ちます。フックは Next.js が正規化した同じ設定オブジェクトを直接変更します。戻り値で設定を置き換えることはできません。フックが失敗すると、Upwind はプラグイン名を示してそこで処理を止めます。
+`name` には空白だけではない名前を指定します。`modifyConfig` は省略できます。Upwind は各フックを登録順に呼び出し、返された Promise の完了を待ちます。フックは Next.js が正規化した同じ設定オブジェクトを直接変更します。戻り値で設定を置き換えることはできません。フックが失敗すると、Upwind はプラグイン名を示してそこで処理を止めます。
 
 読み取り専用の `context` には、Next.js の `phase` と `nextVersion`、プロジェクトの絶対パス `projectDir`、選択された `target`（`cloudflare` または `node`）が入ります。Upwind はフックの実行後に設定を検査し、独自の設定を適用します。`upwind dev` が `UPWIND_DEV_ADDRESS` を設定すると、プラグインの書き換え規則より先に `/__upwind` が予約されます。この変数を設定せずに `next dev` を実行した場合は、書き換え規則がそのまま使われます。プラグイン自体は配信用の Function に含まれません。
 

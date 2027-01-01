@@ -23,6 +23,7 @@ import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   beginBuild,
   type BuildConfig,
+  buildPlugins,
   configureBuildSourceMaps,
   configureBunWorkers,
   renderInOneProcessForStorage,
@@ -81,9 +82,9 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
-import { applyConfigPlugins, checkedPlugins, type UpwindPlugin } from './plugins.ts';
+import type { UpwindPlugin } from './plugins.ts';
 import { prerenderedEntries } from './prerendered-entries.ts';
-import { readProjectConfig } from './project-config.ts';
+import type { ProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
@@ -165,17 +166,13 @@ async function onBuildComplete(
   ctx: BuildContext,
   options: AdapterOptions,
   edgeHosts: readonly string[],
-  botPrerenders: boolean,
+  { botPrerenders, projectConfig }: { botPrerenders: boolean; projectConfig: ProjectConfig },
 ): Promise<void> {
   const exported = isStaticExport(ctx.config);
   if (!exported) {
     assertBuildPaths(ctx.projectDir, ctx.distDir, path.join(ctx.projectDir, OUT_DIR_NAME));
   }
-  // Read before anything is written: a cron this platform cannot run fails the build here, where
-  // the message is about the file the author wrote, rather than at the upload or never.
-  const projectConfig = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
-  // So are the gates the environment declares, which a build that cannot read them must not leave
-  // out of what it writes.
+  // A build that cannot read its route gates must fail before writing any output.
   const gates = declaredGates();
   const outDir = await emptied(path.join(ctx.projectDir, OUT_DIR_NAME));
   const blobs = new BlobStore(outDir);
@@ -736,7 +733,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
   checkSplitOptions(options.functions?.split, hostLimit(options));
-  const plugins = checkedPlugins(options.plugins);
+  const plugins = buildPlugins(options);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
@@ -757,9 +754,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       const projectDir = projectDirOf(context);
       // A plugin's rewrites must still leave /__upwind to the dev server, and its build
       // settings must go through the same checks as the project's.
-      if (plugins.length > 0) {
-        await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
-      }
+      await plugins.modifyConfig(config, { phase, nextVersion, projectDir, target });
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
         // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
@@ -815,6 +810,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       // First, before anything that can throw: what was declared is this build's alone, and is
       // forgotten here whatever becomes of the build. It reads no output name but in a warning.
       const botPrerenders = capabilities.botPrerendersOf(handed);
+      const projectConfig = await plugins.takeProject(handed.projectDir, handed.config);
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,
@@ -827,10 +823,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
-        await emitNativeDeployment(ctx, { ...options, botPrerenders });
+        await emitNativeDeployment(ctx, { ...options, botPrerenders }, projectConfig);
         return;
       }
-      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
+      await onBuildComplete(ctx, options, edgeHosts, { botPrerenders, projectConfig });
     },
   };
 }

@@ -233,6 +233,7 @@ describe('getCapabilities', () => {
     // Stopped before anything is written: a Go Proxy is refused on this target.
     const build = {
       config,
+      projectDir: BUILD.projectDir,
       nextVersion: '16.5.0',
       outputs: { middleware: { runtime: 'go' }, appRoutes: [], prerenders: [kept] },
     } as unknown as Parameters<NonNullable<NextAdapter['onBuildComplete']>>[0];
@@ -292,6 +293,31 @@ describe('projectDirOf', () => {
       ).resolves.toBe('/repo/apps/site');
     } finally {
       cwd.mockRestore();
+    }
+  });
+
+  it('uses the app selected by next typegen on 16.2', () => {
+    const dir = path.join(import.meta.dirname, '..', 'src');
+    const relative = path.relative(process.cwd(), dir);
+    const next = path.join('node_modules', '.bin', 'next');
+    const typegen = (cli: string, ...args: string[]) => {
+      vi.stubGlobal('process', { ...process, argv: ['node', cli, 'typegen', ...args] });
+    };
+    try {
+      typegen(next, relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(dir);
+      expect(projectDirOf(BUILD)).toBe('/project');
+
+      typegen(next, '--', relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(dir);
+
+      typegen('other', relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(process.cwd());
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
