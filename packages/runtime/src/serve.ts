@@ -24,6 +24,7 @@ import { isDraftRequest } from './draft.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
+import type { Routed } from './handoff.ts';
 import { endAfter, type HeldEnd, withHeldEnd } from './held-end.ts';
 import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
@@ -150,7 +151,8 @@ export interface RoutedInput extends HandleInput {
   /** The original length of a Python upload handed over by the Function that routed it. */
   readonly handedOffBodyLength?: number | undefined;
   /**
-   * The status a rewrite named, which the answer is given after it is made (`withRewriteStatus`).
+   * The status the middleware continued with. A Pages handler starts with it; a prerender
+   * gets it once the answer is made (`withRewriteStatus`).
    * The edge judges a file's validators and ranges under it (`underRewriteStatus`), and so does a
    * host that answers by the edge's rules.
    */
@@ -241,11 +243,10 @@ const PAGE_DEFAULTS = { 'content-type': HTML_CONTENT_TYPE, 'cache-control': NEVE
 export function pagesHeadersFor(
   input: RoutedInput,
   store: Store,
-  route: string,
-  added: Headers | undefined,
+  { resolved: { route }, headers, status }: Routed,
 ): PagesHeaders | undefined {
   if (
-    added === undefined ||
+    (headers === undefined && status === undefined) ||
     input.app.entries[route] === undefined ||
     input.edge.entries[route] !== undefined
   )
@@ -253,7 +254,7 @@ export function pagesHeadersFor(
   const kind = kindsOf(store).get(route);
   if (kind !== 'pages' && kind !== 'pages-api') return undefined;
   return new PagesHeaders(
-    added,
+    headers ?? new Headers(),
     store,
     input.initURL,
     kind === 'pages' ? PAGE_DEFAULTS : undefined,
@@ -280,6 +281,7 @@ export function invokeEntry(
     ? input.run(() => invokeEdgeHandler({ ...invocation, handler: entry.handler }))
     : invokeNodeHandler({
         ...invocation,
+        status: input.pagesHeaders === undefined ? undefined : input.rewriteStatus,
         ...how,
         handler: input.pagesHeaders?.wrap(entry.handler) ?? entry.handler,
         run: input.run,

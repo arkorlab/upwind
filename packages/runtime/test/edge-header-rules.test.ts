@@ -10,6 +10,7 @@ import {
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ETAG_HEADER,
+  MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   MISDIRECTED_STATUS,
   ORIGINAL_URL_HEADER,
@@ -89,6 +90,7 @@ function deployment(placedIn?: string, kind = 'app-page'): Store {
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map(),
+    renderedPages: new Set(),
     shellsByRoute: new Map(),
     prerendersById: new Map(),
     prerendersByPathname: new Map(),
@@ -99,11 +101,14 @@ function deployment(placedIn?: string, kind = 'app-page'): Store {
 const page: NodeHandler = () => Promise.resolve();
 
 /** A deployment whose middleware lets every request through, counting the times it runs. */
-function passing(handler: NodeHandler = page): { app: AppModule; runs: () => number } {
+function passing(
+  handler: NodeHandler = page,
+  status = 200,
+): { app: AppModule; runs: () => number } {
   let runs = 0;
   const middleware: WebHandler = () => {
     runs += 1;
-    return Promise.resolve(new Response(null, { headers: { 'x-middleware-next': '1' } }));
+    return Promise.resolve(new Response(null, { status, headers: { 'x-middleware-next': '1' } }));
   };
   return {
     app: {
@@ -117,19 +122,20 @@ function passing(handler: NodeHandler = page): { app: AppModule; runs: () => num
 }
 
 /** Exercise res.setHeader on a real Node response, without a listening socket. */
-function onNodeResponse(handler: NodeHandler): AppModule {
+function onNodeResponse(handler: NodeHandler, status = 200): AppModule {
   vi.mocked(invokeNodeHandler).mockImplementationOnce(async (input) => {
     const req = new IncomingMessage(new Socket());
     const res = new ServerResponse(req);
+    if (input.status !== undefined) res.statusCode = input.status;
     await input.handler(req, res, { requestMeta: input.requestMeta });
     const headers = new Headers();
     for (const [name, value] of Object.entries(res.getHeaders())) {
       const values = Array.isArray(value) ? value : [value];
       for (const one of values) headers.append(name, String(one));
     }
-    return new Response(null, { headers });
+    return new Response(null, { headers, status: res.statusCode });
   });
-  return passing(handler).app;
+  return passing(handler, status).app;
 }
 
 /**
@@ -184,6 +190,35 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it.each(['pages', 'pages-api'])(
+    'lets %s read the middleware status and explicitly replace it with 200',
+    async (kind) => {
+      vi.mocked(getStore).mockReturnValue(deployment(undefined, kind));
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('x-started-with', String(res.statusCode));
+        res.statusCode = 200;
+        return Promise.resolve();
+      });
+      const request = fromTheEdge({ ...RAN_AND_JUDGED, [MIDDLEWARE_REWRITE_STATUS_HEADER]: '503' });
+      const result = await handle(app, request);
+      expect(result.headers.get('x-started-with')).toBe('503');
+      expect(result.status).toBe(200);
+    },
+  );
+
+  it('keeps a continuation status on a Pages API that leaves it alone', async () => {
+    const store = deployment(undefined, 'pages-api');
+    store.manifest.routing.beforeMiddleware.length = 0;
+    vi.mocked(getStore).mockReturnValue(store);
+    const app = onNodeResponse((_req, res) => {
+      res.setHeader('x-started-with', String(res.statusCode));
+      return Promise.resolve();
+    }, 503);
+    const result = await handle(app, new Request(`https://app.test${TARGET}`, { method: 'POST' }));
+    expect(result.headers.get('x-started-with')).toBe('503');
+    expect(result.status).toBe(503);
   });
 
   it.each([

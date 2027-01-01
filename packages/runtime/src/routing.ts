@@ -53,7 +53,7 @@ import {
 import { markedCookies, resolveWithCookies } from './routing-cookies.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
-import { HTTP_OK, type RenderParameters } from './serve.ts';
+import { HTTP_OK, type RenderParameters, type RoutedInput } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
 /**
@@ -304,11 +304,14 @@ export function withRewriteStatus(
   store: Store,
   route: string,
   response: Response,
-  status: number | undefined,
+  { rewriteStatus: status, pagesHeaders }: RoutedInput,
 ): Response {
   if (
     status === undefined ||
     response.status !== HTTP_OK ||
+    // A Pages handler ran on the seeded response. An explicit 200 overrides the middleware,
+    // while a prerender that never ran the handler still needs its status applied here.
+    (pagesHeaders !== undefined && pagesHeaders.applied !== 'none') ||
     answeringEntrypoint(store, route)?.kind === 'app-route'
   ) {
     return response;
