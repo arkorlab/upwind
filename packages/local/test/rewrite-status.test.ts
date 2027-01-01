@@ -126,20 +126,20 @@ function continued(rewriteStatus: number | undefined): KeptMiddlewareResult {
   };
 }
 
-describe('a document or part handed on for a captured middleware rewrite status', () => {
-  it.each([404, 418])(
-    'accepts a captured %s rewrite even when the URL stays the same',
+describe('a document or part handed on for a captured middleware continuation status', () => {
+  it.each([404, 418, 503])(
+    'accepts a captured %s status even when the URL stays the same',
     (status) => {
       const decided = continued(status);
 
       expect(rewriteStatusVerdict(decided, true)).toStrictEqual({
         kind: 'skipped',
-        reason: "the application's middleware gave its rewrite a status",
+        reason: "the application's middleware supplied a response status",
       });
     },
   );
 
-  it('rejects the diagnostic reason when no rewrite status was captured', () => {
+  it('rejects the diagnostic reason when no continuation status was captured', () => {
     const decided = continued(undefined);
 
     expect(rewriteStatusVerdict(decided, true).kind).toBe('failed');
