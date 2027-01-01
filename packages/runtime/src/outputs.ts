@@ -218,9 +218,9 @@ export async function serveRouteHandler(
   const built = store.prerendersByPathname.get(resolved.pathname);
   const output = built ?? findShell(store, resolved.route, resolved.pathname);
   if (
-    isWebSocketUpgrade(input.request) ||
-    entry.kind === 'edge' ||
     output === undefined ||
+    entry.kind === 'edge' ||
+    isWebSocketUpgrade(input.request) ||
     bypassesPrerender(store, input.request, output, resolved.url) ||
     // Next.js classifies its outputs from 16.3 on, and this is the handler's own response only if
     // it says so. Before that it classifies nothing, and what stands in its place is the caller's

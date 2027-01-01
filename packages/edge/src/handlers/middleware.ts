@@ -169,7 +169,7 @@ function describe(error: unknown): string {
 /** Both kinds of continuation carry the status under which the route renders. */
 function decided(result: MiddlewareResult, response: Response): MiddlewareOutcome {
   if (result.kind !== 'continue') return result;
-  const rewriteStatus = response.status !== HTTP_OK ? response.status : undefined;
+  const rewriteStatus = response.status === HTTP_OK ? undefined : response.status;
   const routeBodyPrivate = connectionRefusesSharing(response.headers);
   if (rewriteStatus === undefined && !routeBodyPrivate) return result;
   return {

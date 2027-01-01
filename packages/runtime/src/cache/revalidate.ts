@@ -215,6 +215,31 @@ async function invalidateOwnEntry(
   }
 }
 
+function requestedPath(store: Store, asked: string): string {
+  const name = escapedNameOf(store, asked) ?? asked;
+  // Use the same built name and trailing-slash normalization as routing and the entry's key.
+  // This is the concrete request path, distinct from the class a blocking shell completes to.
+  return normalizeRoutePathname(
+    name.length > 1 && name.endsWith('/') ? (store.slashSpellings.get(name) ?? name) : name,
+  );
+}
+
+/** A fallback pattern alone says nothing about whether this member has been visited. */
+async function alreadyGenerated(
+  runtime: CacheRuntime,
+  waitUntil: (promise: Promise<unknown>) => void,
+  descriptor: RouteEntryDescriptor,
+  shell: Prerender | undefined,
+): Promise<boolean> {
+  if (shell?.body !== undefined && shell.pathname === descriptor.pathname) return true;
+  const found = await currentGeneration(runtime, descriptor, nowMs(), waitUntil);
+  // An existing generation counts even when stale. An unavailable record is no proof of absence.
+  if (found.kind === 'unavailable') {
+    throw new Error(`revalidate: could not verify the generation of ${descriptor.pathname}`);
+  }
+  return found.kind === 'generation';
+}
+
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
   const context = requestContext();
   if (context?.runtime === undefined) {
@@ -223,30 +248,15 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const { runtime } = context;
   const store = getStore();
   const asked = publicPath(store.manifest.config.basePath, input.urlPath);
-  const name = escapedNameOf(store, asked) ?? asked;
-  // Use the same built name and trailing-slash normalization as routing and the entry's key.
-  // This is the concrete request path, distinct from the class a blocking shell completes to.
-  const pathname = normalizeRoutePathname(
-    name.length > 1 && name.endsWith('/') ? (store.slashSpellings.get(name) ?? name) : name,
-  );
+  const pathname = requestedPath(store, asked);
+  const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
   const descriptor = routeOf(store, pathname);
-  if (descriptor === undefined) {
-    // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
-    if (input.opts?.unstable_onlyGenerated === true) return;
-    throw new Error(`revalidate: no page answers ${pathname}`);
-  }
+  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
+  if (descriptor === undefined && onlyGenerated) return;
+  if (descriptor === undefined) throw new Error(`revalidate: no page answers ${pathname}`);
   const shell = findShell(store, descriptor.route, pathname);
-  // A fallback document alone says nothing about whether this member has been visited.
-  // An existing generation counts even when stale. An unavailable record is no proof of absence.
-  if (
-    input.opts?.unstable_onlyGenerated === true &&
-    !(shell?.body !== undefined && shell.pathname === descriptor.pathname)
-  ) {
-    const found = await currentGeneration(runtime, descriptor, nowMs(), context.waitUntil);
-    if (found.kind === 'none') return;
-    if (found.kind === 'unavailable') {
-      throw new Error(`revalidate: could not verify the generation of ${pathname}`);
-    }
+  if (onlyGenerated && !(await alreadyGenerated(runtime, context.waitUntil, descriptor, shell))) {
+    return;
   }
   // A page on the edge runtime has no generation to make: nothing here captures its render.
   const handler = await nodeHandlerOf(context.tables, descriptor.route);

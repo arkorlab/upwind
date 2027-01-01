@@ -66,6 +66,10 @@ const page: NodeHandler = () => Promise.resolve();
 /** What `NextResponse.rewrite` to `to` — the not-found page, unless named — answers with. */
 function rewritingWith(status: number, to = NOT_FOUND): AppModule {
   const headers = { 'x-middleware-rewrite': `https://app.test${to}` };
+  return continuingWith(status, headers);
+}
+
+function continuingWith(status: number, headers: HeadersInit): AppModule {
   const middleware: WebHandler = () => Promise.resolve(new Response(null, { status, headers }));
   return {
     entries: {
@@ -125,20 +129,7 @@ describe('a middleware rewrite with a status of its own', () => {
   });
 
   it('keeps the status of NextResponse.next on a page and leaves a handler its own', async () => {
-    const middleware: WebHandler = () =>
-      Promise.resolve(
-        new Response(null, {
-          status: 503,
-          headers: { 'x-middleware-next': '1', 'retry-after': '120' },
-        }),
-      );
-    const app = {
-      entries: {
-        [MIDDLEWARE]: () => ({ handler: middleware }),
-        [NOT_FOUND]: () => ({ handler: page }),
-        [ROUTE_HANDLER]: () => ({ handler: page }),
-      },
-    };
+    const app = continuingWith(503, { 'x-middleware-next': '1', 'retry-after': '120' });
     const response = await handle(app, NOT_FOUND);
     expect(response.status).toBe(503);
     expect(response.headers.get('retry-after')).toBe('120');

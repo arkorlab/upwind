@@ -149,20 +149,22 @@ function refusal(): Response {
   });
 }
 
+function maintenance(): Response {
+  return new Response(null, {
+    status: 503,
+    headers: { 'x-middleware-next': '1', 'retry-after': '120' },
+  });
+}
+
 describe('an answer the middleware gives', () => {
   it('honors a status on NextResponse.next for a file and passes it to a Function', async () => {
-    const middleware = () =>
-      new Response(null, {
-        status: 503,
-        headers: { 'x-middleware-next': '1', 'retry-after': '120' },
-      });
-    const file = await throughMiddleware(FILE, { middleware });
+    const file = await throughMiddleware(FILE, { middleware: maintenance });
     expect(file.status).toBe(503);
     expect(file.headers.get('retry-after')).toBe('120');
     await expect(file.text()).resolves.toBe('User-agent: *');
 
     const page = await throughMiddleware('/maintenance', {
-      middleware,
+      middleware: maintenance,
       application: (request) => new Response(request.headers.get(MIDDLEWARE_REWRITE_STATUS_HEADER)),
     });
     await expect(page.text()).resolves.toBe('503');
