@@ -7,9 +7,11 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
 import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
+import { forgetRecord } from '../src/cache/current.ts';
 import { answeringAtOnce, publishingKeyOf } from '../src/cache/publishing.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
+import { keptUnshared } from '../src/kept-mark.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
 import { serveRouteHandler } from '../src/outputs.ts';
 import { withWritesLanded } from '../src/serve.ts';
@@ -125,6 +127,92 @@ describe('static GET Route Handler generations', () => {
     expect(authority.commits).toHaveLength(2);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps a fresh GET for one slow read, privately, and honors the record that lands', async () => {
+    const { read, requestRoute, authority, cache, pending } = deployment();
+    const path = '/daily/new';
+    const first = await read(DAILY, path);
+    const { record, body } = await publishedElsewhere(authority, cache);
+    const gate = Promise.withResolvers<Uint8Array>();
+    const host = vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+    vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const reply = requestRoute(DAILY, path, NOW + 12_000);
+      await vi.advanceTimersByTimeAsync(200);
+      const kept = keptUnshared(await reply);
+      expect(kept.headers.get('x-nextjs-cache')).toBe('STALE');
+      expect(kept.headers.get('cache-control')).toBe('private, no-store');
+      await expect(kept.json()).resolves.toStrictEqual(first);
+      expect(cache.recordMemo.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      gate.resolve(record);
+      await Promise.all(pending);
+    }
+    await expect(read(DAILY, path, NOW + 12_500)).resolves.toStrictEqual(body);
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it.each([
+    { reason: 'too old', age: 30_000, lifetime: 3600 },
+    { reason: 'revalidation due', age: 12_000, lifetime: 1 },
+    { reason: 'invalidated', age: 12_000, lifetime: 3600 },
+    { reason: 'forgotten', age: 12_000, lifetime: 3600 },
+    { reason: 'malformed', age: 12_000, lifetime: 3600 },
+  ] as const)(
+    'does not reuse a previous GET when a read is unavailable ($reason)',
+    async ({ reason, age, lifetime }) => {
+      const { read, requestRoute, authority, cache, pending } = deployment();
+      const path = '/daily/new';
+      const { entryId } = await deriveEntry(SCOPE, {
+        kind: 'app-route',
+        route: DAILY,
+        pathname: path,
+      });
+      const headers = { 'cache-control': `s-maxage=${String(lifetime)}` };
+      vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+        Response.json({ early: true }, { headers }),
+      );
+      const first = await read(DAILY, path);
+      const gate = Promise.withResolvers<Uint8Array | undefined>();
+      vi.spyOn(cache.host, 'readRecord').mockReturnValueOnce(gate.promise);
+      vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+      const at = NOW + age;
+      const duringRead: Partial<Record<typeof reason, () => void>> = {
+        invalidated: () => {
+          cache.tags.applyLocal(['_N_T_/daily/new'], { staleAt: at, hardExpireAt: at });
+        },
+        forgotten: () => {
+          forgetRecord(cache, entryId);
+        },
+        malformed: () => {
+          gate.resolve(new Uint8Array([1]));
+        },
+      };
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      try {
+        const reply = requestRoute(DAILY, path, at);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(cache.recordReads.has(entryId)).toBe(true);
+        duringRead[reason]?.();
+        await vi.advanceTimersByTimeAsync(900);
+        const answer = await reply;
+        expect(answer.headers.get('x-nextjs-cache')).not.toBe('STALE');
+        await expect(answer.json()).resolves.not.toStrictEqual(first);
+        expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+        expect(authority.commits).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+        gate.resolve(undefined);
+        await Promise.all(pending);
+      }
+      // The late miss or failure must leave no previous bytes for a subsequent timeout.
+      expect(cache.recordMemo.peek(entryId)?.value ?? null).toBeNull();
+    },
+  );
 
   it('serves a published response on a cold isolate without evaluating its handler', async () => {
     const first = deployment();

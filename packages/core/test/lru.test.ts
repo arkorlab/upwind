@@ -60,6 +60,26 @@ describe('lru', () => {
 });
 
 describe('ttlCache', () => {
+  it('consumes a recent expiry once, never a live replacement or a value past the limit', () => {
+    let now = 0;
+    const cache = new TtlCache<string, number>(100, 2, () => now, {
+      maxBytes: 4,
+      sizeOf: () => 2,
+    });
+    cache.set('a', 1);
+    cache.set('b', 2);
+    now = 100;
+    expect(cache.takeStale('a', 25)).toBe(1);
+    expect(cache.takeStale('a', 25)).toBeUndefined();
+    expect(cache.usedBytes).toBe(2);
+    cache.set('a', 3);
+    now = 125;
+    expect(cache.takeStale('b', 25)).toBeUndefined();
+    expect(cache.takeStale('a', 25)).toBeUndefined();
+    expect(cache.get('a')).toBe(3);
+    expect(cache.usedBytes).toBe(2);
+  });
+
   it('bounds retained bytes even when expired keys are never read again', () => {
     let now = 0;
     const cache = new TtlCache<string, Uint8Array>(100, 512, () => now, {

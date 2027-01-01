@@ -55,7 +55,7 @@ import {
 } from './generation-answers.ts';
 import { type GenerationSource, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
-import { lateLookup, renderedForLateRecord } from './late-record.ts';
+import { lateLookup, previousRoute, renderedForLateRecord } from './late-record.ts';
 import {
   entryPathnameFor,
   firstFallbackMember,
@@ -72,7 +72,7 @@ import {
   withPartialFallbackUpgrade,
 } from './partial-fallback.ts';
 import { answerFromJob, holdFirstPublish, laterOf, publishOf } from './regeneration-answers.ts';
-import { SEGMENT_PREFIX } from './representations.ts';
+import { ROUTE_BODY, SEGMENT_PREFIX } from './representations.ts';
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender, type RoutedInput } from './serve.ts';
 import { entrypointKindOf, findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
@@ -689,8 +689,8 @@ function missedBy(job: Job, source: GenerationSource): GenerationSource['onMiss'
  * for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
  * replaces as its render is made, and the isolate's next request reads the host for it: answered
  * with the build's page where that read was late, a visitor was sent a page older than the one the
- * request before them was. An entry rendered at a miss is left to the caller's render as it was,
- * and the caller is told (`onRenderLeft`): that render is the request's own, as at a miss.
+ * request before them was. A GET can still have its last fresh response (`previousRoute`).
+ * A render left to the caller is the request's own, as at a miss (`onRenderLeft`).
  */
 async function answerUnavailable(
   job: Job,
@@ -710,6 +710,7 @@ async function answerUnavailable(
   // found the entry dynamic here, and a dynamic render says nothing of the cache, as `answerMiss`
   // leaves such a look to the build's path without one.
   if (answered === undefined && once && missedBy(job, source) === 'render') {
+    if (want.representation === ROUTE_BODY) return previousRoute(job, lookup, { source, want });
     source.onRenderLeft?.();
   }
   return answered;

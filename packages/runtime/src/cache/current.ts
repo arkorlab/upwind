@@ -221,6 +221,8 @@ async function land(runtime: CacheRuntime, entryId: string, read: RecordRead): P
     }
   } catch {
     // What went wrong is for the requests that waited on the read to say, under their deadlines.
+    // A failed or invalid read also retires any previous GET left for a slow read.
+    if (runtime.recordReads.get(entryId) === read) runtime.recordMemo.delete(entryId);
   } finally {
     if (runtime.recordReads.get(entryId) === read) {
       runtime.recordReads.delete(entryId);
@@ -431,7 +433,7 @@ function worse(a: Validity, b: Validity): Validity {
  * another isolate's invalidation reaches the record, which is what is being judged, within the lag
  * its own read already has.
  */
-function judged(runtime: CacheRuntime, pack: DecodedGenerationPack, now: number): Validity {
+export function judged(runtime: CacheRuntime, pack: DecodedGenerationPack, now: number): Validity {
   const { header } = pack;
   const { validity: recorded } = evaluateFreshness({
     policy: header.policy,
@@ -516,14 +518,19 @@ export async function currentGeneration(
   let until: number | undefined;
   const waitedFrom = performance.now();
   try {
-    const remembered = runtime.recordMemo.get(entryId);
-    if (remembered === undefined) {
+    // A GET can use its last verified record once if the new read times out (previousRoute).
+    // Keep it in the same byte budget until the read lands. A normal lookup still reads
+    // through an elapsed hold, including a cached absence.
+    const remembered = runtime.recordMemo.peek(entryId);
+    if (remembered === undefined || remembered.stale) {
+      if (remembered !== undefined && descriptor.kind !== 'app-route')
+        runtime.recordMemo.delete(entryId);
       read = sharedRead(runtime, entryId, now, waitUntil);
       const began = readsOut.get(runtime)?.get(read);
       until = began === undefined ? 0 : began + RECORD_READ_LIFETIME_MS;
       pack = await withDeadline(read.pack, RECORD_DEADLINE_MS, 'delivery record');
     } else {
-      pack = remembered;
+      pack = remembered.value;
     }
   } catch (error) {
     runtime.log('delivery record not read', { entryId, detail: detail(error) });

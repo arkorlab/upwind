@@ -1,6 +1,7 @@
 import { renderForVisitor, type Want } from './answers.ts';
-import { type CurrentLookup, lateGeneration } from './cache/current.ts';
-import { renderRequest } from './generation-answers.ts';
+import { nowMs } from './cache/clock.ts';
+import { type CurrentLookup, judged, lateGeneration } from './cache/current.ts';
+import { keepable, keptAnswer, renderRequest, type Wanted } from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
 import type { PartialFallbackJob as Job } from './partial-fallback.ts';
 import { answeredAtMiss } from './serve.ts';
@@ -27,6 +28,37 @@ import { answeredAtMiss } from './serve.ts';
  */
 function invalidatedSinceDeployed(job: Job): boolean {
   return job.input.scopeInvalidated === true || job.runtime.tags.knowsOfInvalidation;
+}
+
+// One KV cache interval since the record was last verified (readRecordAnswer).
+const PREVIOUS_ROUTE_MS = 30_000;
+
+/**
+ * A slow read of a previously generated GET used to run the handler for one visitor and
+ * revert to the stored response for the next. Only the same read, still out at the deadline,
+ * can use the previous bytes once. A miss, failure, eviction, publication or known invalidation
+ * rules them out. Respect the GET's own lifetime and keep the answer private to this request.
+ */
+export function previousRoute(
+  job: Job,
+  { entryId, pending }: Extract<CurrentLookup, { kind: 'unavailable' }>,
+  wanted: Wanted,
+): Promise<Response | undefined> | undefined {
+  const { runtime } = job;
+  if (
+    pending === undefined ||
+    performance.now() >= pending.until ||
+    runtime.recordReads.get(entryId) !== pending.read ||
+    runtime.holdMs <= 0 ||
+    invalidatedSinceDeployed(job)
+  )
+    return undefined;
+  const pack = runtime.recordMemo.takeStale(entryId, PREVIOUS_ROUTE_MS - runtime.holdMs);
+  if (pack?.header.kind !== 'app-route' || pack.header.source !== 'runtime') return undefined;
+  const current = { entryId, pack, validity: judged(runtime, pack, nowMs()) };
+  return current.validity === 'fresh' && keepable(current)
+    ? keptAnswer(job, current, wanted, undefined)
+    : undefined;
 }
 
 /**
