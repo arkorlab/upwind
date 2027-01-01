@@ -86,7 +86,7 @@ export interface Store {
   readonly wholeForCrawlers?: true;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
-  /** Document shells per source route (`/[locale]` → its pages and patterns). */
+  /** Prerendered documents and GET handlers per source route, including blocking fallbacks. */
   readonly shellsByRoute: ReadonlyMap<string, RouteShells>;
   /** Static files shipped with the Function, by pathname. */
   readonly staticFiles: ReadonlyMap<string, StaticFile>;
@@ -164,15 +164,21 @@ function patternFor(pathname: string, route: string): RegExp {
 }
 
 function buildShells(
-  prerenders: readonly Prerender[],
+  manifest: RuntimeManifest,
   isDocument: (prerender: Prerender) => boolean,
 ): Map<string, RouteShells> {
+  // Even when Next.js classifies the built responses as 'route', the blocking output for
+  // unlisted generateStaticParams members has no classification. Its entrypoint identifies it.
+  const handlers = new Set<string>();
+  for (const entry of manifest.entrypoints) {
+    if (entry.kind === 'app-route') handlers.add(entry.pathname);
+  }
   const byRoute = new Map<
     string,
     { pages: Map<string, Prerender>; patterns: { pattern: RegExp; prerender: Prerender }[] }
   >();
-  for (const prerender of prerenders) {
-    if (!isDocument(prerender)) {
+  for (const prerender of manifest.prerenders) {
+    if (!isDocument(prerender) && !handlers.has(prerender.route)) {
       continue;
     }
     let entry = byRoute.get(prerender.route);
@@ -403,7 +409,7 @@ export function getStore(): Store {
     }),
     prerendersById,
     prerendersByPathname,
-    shellsByRoute: buildShells(manifest.prerenders, isDocument),
+    shellsByRoute: buildShells(manifest, isDocument),
     staticFiles,
     ...namedExactly(manifest, isDocument),
     dynamicRoutes: routerDynamicRoutes(manifest),

@@ -198,8 +198,8 @@ export async function servePagesData(
 }
 
 /**
- * A route handler: served from its current generation when the build rendered it, whole; run
- * for the request otherwise, as a handler that reads the request has to be.
+ * A static GET handler may have a built response or block on its first render for this path.
+ * A handler without either output runs for the request without a cache read.
  */
 export async function serveRouteHandler(
   input: RoutedInput,
@@ -216,18 +216,19 @@ export async function serveRouteHandler(
     return notFoundResponse();
   }
   const built = store.prerendersByPathname.get(resolved.pathname);
+  const output = built ?? findShell(store, resolved.route, resolved.pathname);
   if (
     isWebSocketUpgrade(input.request) ||
     entry.kind === 'edge' ||
-    bypassesPrerender(store, input.request, built, resolved.url) ||
-    built?.body === undefined ||
+    output === undefined ||
+    bypassesPrerender(store, input.request, output, resolved.url) ||
     // Next.js classifies its outputs from 16.3 on, and this is the handler's own response only if
     // it says so. Before that it classifies nothing, and what stands in its place is the caller's
     // own question: nothing reaches here but an `app-route` (`handle.ts`), and a route handler has
     // no second output at its pathname for this to be mistaken for.
-    (built.routeType ?? 'route') !== 'route' ||
+    (output.routeType ?? 'route') !== 'route' ||
     // An answer that depends on a query the route does not name: the build's body is one query's.
-    queryDependent(built, resolved.route, resolved.pathname)
+    queryDependent(output, resolved.route, resolved.pathname)
   ) {
     return invokeEntry(input, entry, resolved.url);
   }
@@ -239,16 +240,15 @@ export async function serveRouteHandler(
       pathname: resolved.pathname,
       url: resolved.url,
       representation: 'route-body',
-      onMiss: 'build',
+      onMiss: built?.body === undefined ? 'render' : 'build',
     },
     entry.handler,
   );
-  return (
-    current ??
-    withCacheState(
-      routeBodyResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
-      'HIT',
-    )
+  if (current !== undefined) return current;
+  if (built?.body === undefined) return invokeEntry(input, entry, resolved.url);
+  return withCacheState(
+    routeBodyResponse(store, built, recordedContentType(built), built.initialStatus ?? HTTP_OK),
+    'HIT',
   );
 }
 

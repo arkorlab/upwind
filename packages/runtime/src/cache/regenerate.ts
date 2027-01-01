@@ -187,7 +187,7 @@ export type RegenerationOutcome =
 
 /** What the publish of a render came to, once the host has answered it. */
 export type PublishOutcome =
-  | { readonly kind: 'published'; readonly generationId: string }
+  | { readonly kind: 'published'; readonly generationId: string; readonly revision?: number }
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'failed'; readonly error: string };
 
@@ -467,7 +467,11 @@ async function publish(
     );
     if (committed.kind === 'published') {
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
-      return { kind: 'published', generationId: committed.generationId };
+      return {
+        kind: 'published',
+        generationId: committed.generationId,
+        ...(published !== undefined && { revision: published.header.revision }),
+      };
     }
     runtime.log('regeneration not published', {
       pathname: target.descriptor.pathname,
