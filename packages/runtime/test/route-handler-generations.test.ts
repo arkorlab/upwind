@@ -505,7 +505,7 @@ describe('static GET Route Handler generations', () => {
   );
 
   it('keeps retirement under the lease without delaying a visitor’s private GET', async () => {
-    const { read, requestRoute, cache, pending } = deployment();
+    const { read, requestRoute, cache, pending, authority } = deployment();
     const pathname = '/daily/change';
     const now = NOW + 1000;
     await read(DAILY, pathname);
@@ -539,16 +539,20 @@ describe('static GET Route Handler generations', () => {
       await Promise.all(pending);
     }
     expect(released).toHaveBeenCalledTimes(1);
+    expect(authority.failures).toMatchObject([{ outcome: 'skipped' }]);
   });
 
   it('reports a failed retirement to a manual caller and releases the lease', async () => {
-    const { publish, cache } = deployment();
+    const { publish, cache, authority } = deployment();
     vi.spyOn(cache.host, 'invalidate').mockRejectedValueOnce(new Error('unavailable'));
     const released = vi.spyOn(cache.host, 'fail');
     const headers = { 'cache-control': 's-maxage=60', 'set-cookie': 'locale=fr; Path=/' };
     vi.mocked(invokeNodeHandler).mockResolvedValueOnce(new Response('synthetic', { headers }));
     await expect(publish('/daily/cookies')).rejects.toThrow('not regenerated');
     expect(released).toHaveBeenCalledTimes(1);
+    expect(authority.failures).toMatchObject([
+      { outcome: 'failed', error: { code: 'invalidation_failed', message: 'unavailable' } },
+    ]);
   });
 
   it('does not seed a shared response with cookies during manual revalidation', async () => {
@@ -920,6 +924,17 @@ describe('static GET Route Handler generations', () => {
       [`${build}/feed`, 'localhost:3000', `${build}/feed`],
       ['https://app.test/live/next', 'app.test', 'https://app.test/live/next'],
     ]);
+  });
+
+  it('recognizes an unchanged revision from the gateway as a standing GET without bytes', async () => {
+    const { cache, publish } = deployment(fakeAuthority(SCOPE, { handsBackRecords: 'revision' }));
+    const committed = vi.spyOn(cache.host, 'commit');
+    await publish(FEED);
+    // The gateway returns the revisions and condemnation. Only the cache host derives standing.
+    expect(committed.mock.settledResults[0]).toStrictEqual({
+      type: 'fulfilled',
+      value: { kind: 'published', generationId: 'generation-1', recordRevision: 1, standing: true },
+    });
   });
 
   it('retires earlier GETs even when a commit returns only the record revision', async () => {

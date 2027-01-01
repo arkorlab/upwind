@@ -373,6 +373,16 @@ describe('manual revalidation of a shared terminal shell', () => {
     ]);
   });
 
+  it('provides the same complete set of retirement tags to a local revalidation', async () => {
+    const { entryId } = await deriveEntry(SCOPE, CLASS_OF_B);
+    await revalidate(terminalDeployment(), '/prefix/b/foo');
+    const target = vi.mocked(regenerate).mock.calls[0]?.[0].target;
+    await expect(target?.retirementTags?.()).resolves.toStrictEqual([
+      `${IMPLICIT_TAG_PREFIX}/prefix/b/foo`,
+      sharedShellTagOf(entryId),
+    ]);
+  });
+
   it('invalidates only the selected class when its page belongs to another Function', async () => {
     const store = terminalDeployment();
     vi.mocked(elsewhere).mockReturnValue('app-other');

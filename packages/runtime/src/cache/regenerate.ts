@@ -102,8 +102,8 @@ interface RegenerationTarget extends StaticRouteParameters {
   readonly observation?: ServedObservation | undefined;
   /** A Pages Router page's data route, which its data output is recorded under. */
   readonly dataPathname?: string | undefined;
-  /** Every public spelling to retire if the manual render turns out to set cookies. */
-  readonly privateRouteTags?: readonly string[];
+  /** Resolve all tags for a manual retirement only if the previous generation must go. */
+  readonly retirementTags?: () => Promise<readonly string[]>;
   /**
    * The generation the request judged and would replace — `null` for an entry it found none of —
    * where it judged one (`supersededBy`); absent where it did not say.

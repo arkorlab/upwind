@@ -318,7 +318,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
       descriptor,
       isClass: generationClassShell(descriptor, targetShell),
       reason: 'manual',
-      privateRouteTags: pathTags(store, pathname),
+      retirementTags: tags,
       allowHeader: targetShell?.allowHeader,
       dataPathname:
         descriptor.kind === 'pages'

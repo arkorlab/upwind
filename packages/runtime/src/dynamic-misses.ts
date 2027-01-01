@@ -8,7 +8,7 @@ import { TtlCache } from '@stayingupwind/core/util';
 import { nowMs } from './cache/clock.ts';
 import type { CurrentLookup } from './cache/current.ts';
 import { invalidateNow } from './cache/handlers.ts';
-import { abandon, type Leased } from './cache/lease.ts';
+import { abandon, type Leased, RegenerationError } from './cache/lease.ts';
 import type { RegenerationInput, RegenerationOutcome } from './cache/regenerate.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 
@@ -100,21 +100,25 @@ export function retirePrivateRoute(
   const skipped = { kind: 'skipped', render: undefined, privateRoute: true } as const;
   rememberPrivateRoute(runtime, target.descriptor);
   const retire = async (): Promise<RegenerationOutcome> => {
+    let failure: RegenerationError | undefined;
     try {
       if (target.replaces !== null || lease.current) {
-        await invalidateNow(
-          runtime,
-          target.privateRouteTags ?? [`${IMPLICIT_TAG_PREFIX}${pathname}`],
-        );
+        const tags =
+          target.retirementTags === undefined
+            ? [`${IMPLICIT_TAG_PREFIX}${pathname}`]
+            : await target.retirementTags();
+        await invalidateNow(runtime, tags);
       }
       return skipped;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      failure = new RegenerationError(detail, { code: 'invalidation_failed', cause: error });
       runtime.log('private GET not retired', { pathname, detail });
       return { kind: 'failed', render: undefined, error: detail };
     } finally {
       stop();
-      await abandon(input, lease, 'skipped');
+      if (failure === undefined) await abandon(input, lease, 'skipped');
+      else await abandon(input, lease, 'failed', { error: failure });
     }
   };
   if (target.reason === 'manual') return retire();
