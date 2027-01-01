@@ -146,6 +146,7 @@ async function delayedFirstGet(when: (typeof LATE_MISSES)[number]) {
 }
 
 async function expectPrivatePrevious(response: Response, first: unknown) {
+  response.headers.set('cache-control', 'public, s-maxage=3600');
   const kept = keptUnshared(response);
   expect(kept.headers.get('x-nextjs-cache')).toBe('STALE');
   expect(kept.headers.get('cache-control')).toBe('private, no-store');
@@ -253,9 +254,15 @@ describe('static GET Route Handler generations', () => {
       if (message === 'delivery record not read') rememberRecord(cache, entryId, pack);
     });
     try {
-      const reply = keptUnshared(await requestRoute(DAILY, path));
+      const response = await requestRoute(DAILY, path);
+      // The verified generation can follow the same header rule as a regular hit.
+      response.headers.set('cache-control', 'public, s-maxage=3600');
+      const reply = keptUnshared(response);
       await expect(reply.json()).resolves.toStrictEqual(body);
-      expect(reply.headers.get('cache-control')).toBe('private, no-store');
+      expect({
+        cache: reply.headers.get('x-nextjs-cache'),
+        control: reply.headers.get('cache-control'),
+      }).toStrictEqual({ cache: 'HIT', control: 'public, s-maxage=3600' });
       expect(invokeNodeHandler).not.toHaveBeenCalled();
     } finally {
       gate.resolve(undefined);

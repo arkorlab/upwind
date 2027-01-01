@@ -1,7 +1,13 @@
 import { renderForVisitor, type Want } from './answers.ts';
 import { nowMs } from './cache/clock.ts';
 import { type CurrentLookup, judged, lateGeneration } from './cache/current.ts';
-import { keepable, keptAnswer, renderRequest, type Wanted } from './generation-answers.ts';
+import {
+  answerFromGeneration,
+  keepable,
+  keptAnswer,
+  renderRequest,
+  type Wanted,
+} from './generation-answers.ts';
 import type { GenerationSource } from './generation-source.ts';
 import { markKept } from './kept-mark.ts';
 import type { PartialFallbackJob as Job } from './partial-fallback.ts';
@@ -79,9 +85,12 @@ export async function lateRoute(
     : runtime.recordMemo.get(entryId);
   if (pack?.header.kind !== 'app-route' || pack.header.source !== 'runtime') return undefined;
   const current = { entryId, pack, validity: judged(runtime, pack, nowMs()) };
-  return current.validity === 'fresh' && keepable(current)
+  if (current.validity !== 'fresh' || !keepable(current)) return undefined;
+  // Only the previous bytes need the private fallback mark. A newly verified record
+  // is a regular hit, including the host's decision about sharing it.
+  return waiting
     ? keptAnswer(job, current, wanted, undefined)
-    : undefined;
+    : answerFromGeneration(job, current, wanted.source, wanted.want);
 }
 
 /**
