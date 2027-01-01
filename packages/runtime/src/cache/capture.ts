@@ -219,6 +219,17 @@ export function cacheLifetimeOf(response: Response): RuntimeCacheControl | undef
 }
 
 /**
+ * A synthetic request carries neither the visitor's cookies nor their accepted
+ * encodings. Stored route bodies have identity framing (routeBodyHeaders).
+ * Never separate coded bytes from the header needed to interpret them.
+ */
+export function needsLiveGet(headers: Headers): boolean {
+  if (headers.has('set-cookie')) return true;
+  const coding = headers.get('content-encoding');
+  return coding !== null && coding.trim().toLowerCase() !== 'identity';
+}
+
+/**
  * A render kept off the response — a Pages Router page, a route handler — with the lifetime its
  * `cache-control` states. `undefined` for a response that is not to be cached. One no generation
  * could hold is read no further than it takes to know that, and fails the capture.
@@ -298,10 +309,8 @@ export async function renderCaptured(
   // render404 needs the notFound signal that keeps the client router from reloading the document.
   const page = kind === 'pages' ? { missing: false } : undefined;
   const response = await invoke({ requestMeta: {}, expectNoResponse: false, page });
-  // A handler can set cookies even on a static response. The synthetic request had none of
-  // the visitor's cookies. Its answer is unsuitable both for storage and for this visitor.
-  if (kind === 'app-route' && response.headers.has('set-cookie')) {
-    releaseStream(response.body, 'a cookie-setting GET needs the visitor’s request');
+  if (kind === 'app-route' && needsLiveGet(response.headers)) {
+    releaseStream(response.body, 'the GET needs the visitor’s request');
     if (cacheLifetimeOf(response) !== undefined) onPrivateRoute?.();
     return undefined;
   }

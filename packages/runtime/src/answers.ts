@@ -7,6 +7,7 @@ import type { NodeHandler } from './app-module.ts';
 import {
   cacheLifetimeOf,
   type CapturedRender,
+  needsLiveGet,
   renderAppPage,
   renderCaptured,
 } from './cache/capture.ts';
@@ -321,8 +322,8 @@ async function streamForVisitor(
     releaseStream(response.body, 'dynamic here: the usual path answers');
     return undefined;
   }
-  if (want.representation === ROUTE_BODY && response.headers.has(SET_COOKIE)) {
-    releaseStream(response.body, 'the cookie-setting handler needs the original request');
+  if (want.representation === ROUTE_BODY && needsLiveGet(response.headers)) {
+    releaseStream(response.body, 'this handler needs the original request');
     return renderPrivateRoute(input, target.handler, want.url);
   }
   const init = {

@@ -76,7 +76,7 @@ export interface StaticRendering {
   readonly captured: CapturedRender | undefined;
   /** The status the render's response answered with. */
   readonly answered: number | undefined;
-  /** The handler set cookies and needs to run with the visitor's request. */
+  /** Cookies or content coding require the visitor's request. */
   readonly privateRoute: boolean;
 }
 
@@ -188,8 +188,8 @@ export class RenderFailureError extends Error {
 /**
  * Render the entry statically (`renderStatically`) and keep what a cache would; nothing is
  * answered. The render's reads are a regeneration's (`asRegeneration`), each noted under the tags
- * it was judged under (`HeldTags`), and the build's token tells Next.js that somebody asked for it
- * where somebody did (`ON_DEMAND_REASONS`).
+ * it was judged under (`HeldTags`). An on-demand render tells pages through the build token
+ * and Route Handlers through the regeneration context (`ON_DEMAND_REASONS`).
  */
 export async function renderForRegeneration(
   input: RegenerationInput,

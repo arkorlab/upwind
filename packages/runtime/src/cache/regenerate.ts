@@ -174,7 +174,7 @@ export type RegenerationOutcome =
   | {
       readonly kind: 'skipped';
       readonly render: CapturedRender | undefined;
-      /** The synthetic GET set cookies. Its bytes and cookies are never reused. */
+      /** The GET needs the visitor's request. Its synthetic response cannot be reused. */
       readonly privateRoute?: true;
     }
   | { readonly kind: 'refused'; readonly reason: string }

@@ -19,6 +19,7 @@ import {
   type DataGetResponse,
   type DataSetRequest,
   type InvalidateResponse as GatewayInvalidateResponse,
+  type StartAttemptResponse,
 } from '@stayingupwind/host/cache';
 import {
   type ArtifactUpload,
@@ -468,19 +469,23 @@ class GatewayHost implements CacheHost {
   async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
     const survey = this.#presence.ask(request);
     const first = request.firstGet;
-    const answer = await this.#gateway.startAttempt({
-      ...(first !== undefined && {
-        firstGet: { commit: commitOf(first.commit), body: toBase64(first.body) },
-      }),
-      ...(survey !== undefined && { includeEntrySuffixes: true }),
-      entry: request.entry,
-      reason: request.reason,
-      // The gateway records what produced a generation; for the runtime that is always an attempt.
-      producer: { kind: 'attempt', reason: request.reason },
-      ...(request.observation !== undefined && { observation: request.observation }),
-      ...(request.replaces !== undefined && { replaces: request.replaces }),
-    });
-    this.#presence.note(answer, survey);
+    let answer: StartAttemptResponse | undefined;
+    try {
+      answer = await this.#gateway.startAttempt({
+        ...(first !== undefined && {
+          firstGet: { commit: commitOf(first.commit), body: toBase64(first.body) },
+        }),
+        ...(survey !== undefined && { includeEntrySuffixes: true }),
+        entry: request.entry,
+        reason: request.reason,
+        // The gateway records what produced a generation; for the runtime that is always an attempt.
+        producer: { kind: 'attempt', reason: request.reason },
+        ...(request.observation !== undefined && { observation: request.observation }),
+        ...(request.replaces !== undefined && { replaces: request.replaces }),
+      });
+    } finally {
+      this.#presence.note(answer, survey);
+    }
     if (answer.kind === 'leased' && answer.completed === undefined) {
       this.#remember(answer.attemptId, { entryId: answer.entryId, seq: answer.current?.seq ?? 0 });
     }

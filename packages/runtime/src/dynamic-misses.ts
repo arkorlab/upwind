@@ -86,7 +86,7 @@ export function forgetDynamic(runtime: CacheRuntime, descriptor: RouteEntryDescr
 }
 
 /**
- * A formerly shared GET now sets cookies. Retire the old generation under the lease, so a
+ * A formerly shared GET now sets cookies or returns coded bytes. Retire the old generation under the lease, so a
  * later publication cannot be overtaken by this invalidation. Only the manual API waits for
  * the invalidation and release. The visitor can start their own live response immediately.
  */
@@ -138,7 +138,7 @@ export async function rememberingDynamic(
   regeneration: Promise<RegenerationOutcome>,
 ): Promise<RegenerationOutcome> {
   const outcome = await regeneration;
-  // A static GET that sets cookies still needs a separate Next.js invocation ID on the next
+  // A GET needing the original request also needs a separate Next.js invocation ID on the next
   // request. The ordinary dynamic path could reuse another visitor's short-lived response.
   // Replacements have already been classified under the lease (retirePrivateRoute).
   if (replaces !== null || outcome.kind !== 'skipped') return outcome;

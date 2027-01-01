@@ -838,6 +838,75 @@ describe('static GET Route Handler generations', () => {
     expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
   });
 
+  it('keeps a coded GET without cookies on the live path across visits and refreshes', async () => {
+    const { requestRoute, authority, pending, publish } = deployment();
+    const pathname = '/daily/compressed';
+    const headers = {
+      'content-type': 'text/plain',
+      'content-encoding': 'gzip',
+      'cache-control': 's-maxage=60',
+    };
+    const live = gzipSync('welcome');
+    vi.mocked(invokeNodeHandler).mockImplementation(({ request }) => {
+      const bytes = new URL(request.url).search === '?live' ? live : gzipSync('synthetic');
+      return Promise.resolve(new Response(bytes, { headers }));
+    });
+    const get = () => {
+      return requestRoute(DAILY, `${pathname}?live`, NOW, {
+        headers: { 'accept-encoding': 'gzip' },
+      });
+    };
+    const check = async () => {
+      const response = await get();
+      expect(response.headers.get('content-encoding')).toBe('gzip');
+      expect(Buffer.from(await response.arrayBuffer())).toStrictEqual(live);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+    };
+    await check();
+    await Promise.all(pending);
+    await check();
+    await publish(pathname, NOW + 100);
+    await check();
+    expect(authority.commits).toHaveLength(0);
+  });
+
+  it('shares a GET explicitly marked identity without interpreting its file bytes', async () => {
+    const { requestRoute, pending, authority } = deployment();
+    const file = gzipSync('a file');
+    const headers = {
+      'cache-control': 's-maxage=60',
+      'content-type': 'application/gzip',
+      'content-encoding': 'identity',
+    };
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(new Response(file, { headers }));
+    for (const now of [NOW, NOW + 500]) {
+      const answer = await requestRoute(DAILY, '/daily/archive', now);
+      expect(Buffer.from(await answer.arrayBuffer())).toStrictEqual(file);
+      await Promise.all(pending);
+    }
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it('preserves a live coding on a busy GET without cookies', async () => {
+    const { requestRoute, cache, read } = deployment();
+    const pathname = '/daily/busy';
+    await read(DAILY, pathname);
+    const now = NOW + 1000;
+    cache.tags.applyLocal(['_N_T_/daily/busy'], { staleAt: now, hardExpireAt: now });
+    vi.spyOn(cache.host, 'startAttempt').mockResolvedValueOnce({ kind: 'busy' });
+    const headers = { 'cache-control': 's-maxage=60', 'content-encoding': 'gzip' };
+    const live = gzipSync('live');
+    vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(new Response(gzipSync('synthetic'), { headers }))
+      .mockResolvedValueOnce(new Response(live, { headers }));
+    const answer = await requestRoute(DAILY, pathname, now, {
+      headers: { 'accept-encoding': 'gzip' },
+    });
+    expect(answer.headers.get('content-encoding')).toBe('gzip');
+    expect(Buffer.from(await answer.arrayBuffer())).toStrictEqual(live);
+  });
+
   it('also keeps the original request and header filter when the entry is busy', async () => {
     const { requestRoute, cache, read } = deployment();
     const pathname = '/daily/cookies';

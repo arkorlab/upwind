@@ -51,12 +51,67 @@ describe('recent scope entries on GET misses', () => {
     try {
       const presence = new ScopePresence();
       const older = presence.ask(miss);
-      time.mockReturnValue(4100);
+      time.mockReturnValue(31_000);
       presence.note(grant('second', ['ond', 'new']), presence.ask(miss));
       presence.note(grant('first', ['rst']), older);
       expect(presence.absent('first', 5000)).toBe(false);
       expect(presence.absent('new', 5000)).toBe(false);
       expect(presence.absent('other', 5000)).toBe(true);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('carries over a consumed suffix consulted again while renewing the list', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      presence.note(grant('first', ['rst']), presence.ask(miss));
+      expect(presence.absent('seen', 5000)).toBe(true);
+      time.mockReturnValue(4100);
+      const renewal = presence.ask(miss);
+      expect(presence.absent('seen', 5000)).toBe(false);
+      presence.note(grant('second', ['ond', 'rst']), renewal);
+      expect(presence.absent('seen', 5000)).toBe(false);
+      expect(presence.absent('other', 5000)).toBe(true);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('lets a slow survey finish even when another miss could ask again', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      const first = presence.ask(miss);
+      time.mockReturnValue(4100);
+      expect(presence.ask(miss)).toBeUndefined();
+      presence.note(grant('first', ['rst']), first);
+      expect(presence.absent('unseen', 5000)).toBe(true);
+      const next = presence.ask(miss);
+      expect(next).toBeDefined();
+      time.mockReturnValue(8200);
+      expect(presence.ask(miss)).toBeUndefined();
+      presence.note(grant('second', ['ond', 'rst']), next);
+      expect(presence.absent('fresh', 5000)).toBe(true);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('allows another survey after a failed request without extending the old hold', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      presence.note(grant('first', ['rst']), presence.ask(miss));
+      time.mockReturnValue(4100);
+      const pending = presence.ask(miss);
+      expect(pending).toBeDefined();
+      presence.note(undefined, pending);
+      expect(presence.absent('unseen', 5000)).toBe(true);
+      time.mockReturnValue(8200);
+      expect(presence.absent('new', 5000)).toBe(false);
+      expect(presence.ask(miss)).toBeDefined();
     } finally {
       time.mockRestore();
     }

@@ -108,7 +108,7 @@ export async function firstRoute(
   } finally {
     held.close();
   }
-  // A cookie-setting handler needs the visitor's request even if a concurrent GET published.
+  // A live-only GET needs the visitor's request even if a concurrent GET published.
   if (render === 'private-route') return { kind: 'skipped', render: undefined, privateRoute: true };
   // Another request can win while the handler is reading its data. Prefer that answer before
   // sending any bytes. A remote-only winner can surface later in the lease response, when it

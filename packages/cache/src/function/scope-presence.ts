@@ -9,6 +9,9 @@ import type { AttemptRequest } from '@stayingupwind/runtime/cache-host';
 // expires. Replacing a valid list with an unanswered request would put
 // the next GET back on KV. Each list still expires from its own start.
 const SURVEY_INTERVAL_MS = 4000;
+// A cancelled waitUntil may never settle. Allow a replacement after its
+// maximum lifetime, without retaining or waiting on another request's I/O.
+const PENDING_LIMIT_MS = 30_000;
 
 interface Survey {
   readonly observed: number;
@@ -46,17 +49,24 @@ export class ScopePresence {
       return undefined;
     const observed = performance.now();
     if (observed < this.#next) return undefined;
+    if (this.#pending !== undefined && observed - this.#pending.observed < PENDING_LIMIT_MS)
+      return undefined;
     this.#next = observed + SURVEY_INTERVAL_MS;
     this.#pending = { observed, known: new Set() };
     return this.#pending;
   }
 
-  note(answer: StartAttemptResponse, requested: Survey | undefined): void {
-    const suffix = answer.entryId.slice(-ENTRY_SUFFIX_LENGTH);
-    this.#include(suffix);
+  note(answer: StartAttemptResponse | undefined, requested: Survey | undefined): void {
+    const suffix = answer?.entryId.slice(-ENTRY_SUFFIX_LENGTH);
+    if (suffix !== undefined) this.#include(suffix);
     if (requested === undefined || requested !== this.#pending) return;
     this.#pending = undefined;
-    if (answer.kind !== 'leased' || answer.entrySuffixes?.includes(suffix) !== true) return;
+    if (
+      suffix === undefined ||
+      answer?.kind !== 'leased' ||
+      answer.entrySuffixes?.includes(suffix) !== true
+    )
+      return;
     for (const id of answer.entrySuffixes) requested.known.add(id);
     this.#survey = requested.known.size >= MAX_ENTRY_SUFFIXES ? undefined : requested;
   }
@@ -65,8 +75,10 @@ export class ScopePresence {
     const current = this.#survey;
     if (current === undefined || performance.now() - current.observed >= holdMs) return false;
     const suffix = entryId.slice(-ENTRY_SUFFIX_LENGTH);
-    if (current.known.has(suffix)) return false;
+    // Remember a repeated lookup in the replacement list, too. A render
+    // may have consumed this absence before the new survey started.
+    const unseen = !current.known.has(suffix);
     this.#include(suffix);
-    return true;
+    return unseen;
   }
 }
