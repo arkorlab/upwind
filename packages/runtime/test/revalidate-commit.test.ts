@@ -226,6 +226,37 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
     expect(invokeNodeHandler).not.toHaveBeenCalled();
   });
 
+  it('distinguishes a failed lookup of a nearer publication from a confirmed miss', async () => {
+    const authority = fakeAuthority(SCOPE);
+    await revalidate(runtimeFor(authority.fetchImpl));
+    const runtime = runtimeFor(authority.fetchImpl);
+    const descriptor = { kind: 'pages', route: ROUTE, pathname: PATH } as const;
+    const { entryId } = await deriveEntry(SCOPE, descriptor);
+    const record = await runtime.host.readRecord(entryId);
+    vi.spyOn(runtime, 'log').mockImplementation(vi.fn());
+    vi.spyOn(runtime.host, 'readRecord').mockResolvedValue(undefined);
+    vi.spyOn(runtime.host, 'readNewerRecord')
+      .mockRejectedValueOnce(new Error('no answer when serving'))
+      .mockRejectedValueOnce(new Error('no answer when checking'))
+      .mockResolvedValueOnce(new Uint8Array([1]))
+      .mockResolvedValueOnce(record);
+    const check = () => revalidate(runtime, undefined, PATH, { unstable_onlyGenerated: true });
+
+    // A visitor can still render on a miss. An API call must not report a skipped update.
+    const visitor = await currentGeneration(runtime, descriptor, T0, vi.fn());
+    expect(visitor.kind).toBe('none');
+    await expect(check()).rejects.toThrow('could not verify');
+    await expect(check()).rejects.toThrow('could not verify');
+    expect(authority.commits).toHaveLength(1);
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response('<html>updated</html>', {
+        headers: { 'content-type': 'text/html', 'cache-control': 's-maxage=60' },
+      }),
+    );
+    await check();
+    expect(authority.commits).toHaveLength(2);
+  });
+
   it('is still waiting while the commit is unanswered, and resolves once it publishes', async () => {
     const authority = fakeAuthority(SCOPE);
     const commit = heldCommits(authority.fetchImpl);

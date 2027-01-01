@@ -235,7 +235,7 @@ async function alreadyGenerated(
   if (shell.body !== undefined && shell.pathname === descriptor.pathname) return true;
   const found = await currentGeneration(runtime, descriptor, nowMs(), waitUntil);
   // An existing generation counts even when stale. An unavailable record is no proof of absence.
-  if (found.kind === 'unavailable') {
+  if (found.kind === 'unavailable' || (found.kind === 'none' && found.newerUnavailable === true)) {
     throw new Error(`revalidate: could not verify the generation of ${descriptor.pathname}`);
   }
   return found.kind === 'generation';

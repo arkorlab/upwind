@@ -27,7 +27,7 @@ export interface CurrentGeneration {
 
 export type CurrentLookup =
   | { readonly kind: 'generation'; readonly current: CurrentGeneration }
-  | { readonly kind: 'none'; readonly entryId: string }
+  | { readonly kind: 'none'; readonly entryId: string; readonly newerUnavailable?: true }
   | {
       readonly kind: 'unavailable';
       readonly entryId: string;
@@ -148,7 +148,7 @@ const NEWER_RECORD_DEADLINE_MS = 200;
 
 /**
  * A record of the entry later than the one at `than`, where the host keeps one nearer than its read
- * (`readNewerRecord`): `undefined` for none, none in time, or a host without any.
+ * (`readNewerRecord`): `undefined` for none or a host without any, `null` for a failed read.
  */
 async function newerPack(
   runtime: CacheRuntime,
@@ -159,7 +159,7 @@ async function newerPack(
     /** Given for a background lookup's read, which this keeps going behind it and rethrows. */
     readonly waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
   },
-): Promise<DecodedGenerationPack | undefined> {
+): Promise<DecodedGenerationPack | undefined | null> {
   const { host } = runtime;
   if (host.readNewerRecord === undefined) {
     return undefined;
@@ -188,7 +188,7 @@ async function newerPack(
     if (background !== undefined) throw error;
     // What the read found is answered as it would have been without the host's later record.
     runtime.log('later delivery record not read', { entryId, detail: detail(error) });
-    return undefined;
+    return null;
   }
 }
 
@@ -476,13 +476,14 @@ export async function carriedGeneration(
 function laterOf(
   runtime: CacheRuntime,
   entryId: string,
-  newer: DecodedGenerationPack | undefined,
+  newer: DecodedGenerationPack | null | undefined,
   than: number,
 ): DecodedGenerationPack | undefined {
   const held = runtime.recordMemo.get(entryId) ?? undefined;
   const later = [newer, held].filter((candidate): candidate is DecodedGenerationPack => {
     return (
       candidate !== undefined &&
+      candidate !== null &&
       candidate.header.seq > than &&
       servable(candidate.header.status, candidate.header.headers)
     );
@@ -687,22 +688,14 @@ async function finishLookup(
   foregroundMs = NEWER_RECORD_DEADLINE_MS,
 ): Promise<CurrentLookup> {
   const { entryId, pack, validity, now } = snapshot;
-  const remaining = background === undefined ? foregroundMs : background.until - performance.now();
-  if (remaining <= 0) return { kind: 'unavailable', entryId };
+  const budget =
+    background === undefined
+      ? { deadlineMs: foregroundMs }
+      : { deadlineMs: background.until - performance.now(), waitUntil: background.waitUntil };
+  if (budget.deadlineMs <= 0) return { kind: 'unavailable', entryId };
   const than = pack?.header.seq ?? 0;
-  const newer = laterOf(
-    runtime,
-    entryId,
-    await newerPack(
-      runtime,
-      entryId,
-      than,
-      background === undefined
-        ? { deadlineMs: foregroundMs }
-        : { deadlineMs: remaining, waitUntil: background.waitUntil },
-    ),
-    than,
-  );
+  const candidate = await newerPack(runtime, entryId, than, budget);
+  const newer = laterOf(runtime, entryId, candidate, than);
   if (background !== undefined && performance.now() >= background.until)
     return { kind: 'unavailable', entryId };
   // A background read can take seconds. Rejudge after its last wait, including local invalidations.
@@ -720,6 +713,9 @@ async function finishLookup(
     const state = held === newer ? later : judged(runtime, held, observedAt);
     return { kind: 'generation', current: { entryId, pack: held, validity: state } };
   }
-  if (pack === null || standing === undefined) return { kind: 'none', entryId };
+  // A visitor may render on a cached miss even if a nearer copy could not be checked.
+  // That miss cannot establish absence for a generated-only revalidation.
+  if (pack === null || standing === undefined)
+    return { kind: 'none', entryId, ...(candidate === null && { newerUnavailable: true }) };
   return { kind: 'generation', current: { entryId, pack, validity: standing } };
 }
