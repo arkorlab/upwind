@@ -61,14 +61,18 @@ export class ScopePresence {
     if (suffix !== undefined) this.#include(suffix);
     if (requested === undefined || requested !== this.#pending) return;
     this.#pending = undefined;
-    if (
-      suffix === undefined ||
-      answer?.kind !== 'leased' ||
-      answer.entrySuffixes?.includes(suffix) !== true
-    )
-      return;
-    for (const id of answer.entrySuffixes) requested.known.add(id);
-    this.#survey = requested.known.size >= MAX_ENTRY_SUFFIXES ? undefined : requested;
+    if (suffix === undefined || answer?.kind !== 'leased') return;
+    const packed = answer.packedEntrySuffixes;
+    if (packed === undefined || packed.length % ENTRY_SUFFIX_LENGTH !== 0) return;
+    // Only an aligned suffix can vouch for this list. The local set
+    // already includes the grant, even if the server omitted it.
+    let granted = false;
+    for (let offset = 0; offset < packed.length; offset += ENTRY_SUFFIX_LENGTH) {
+      const id = packed.slice(offset, offset + ENTRY_SUFFIX_LENGTH);
+      if (id === suffix) granted = true;
+      if (requested.known.add(id).size >= MAX_ENTRY_SUFFIXES) return;
+    }
+    if (granted) this.#survey = requested;
   }
 
   absent(entryId: string, holdMs: number): boolean {

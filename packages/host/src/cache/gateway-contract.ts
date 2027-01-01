@@ -343,7 +343,9 @@ export type CommitResponse = z.infer<typeof commitResponseSchema>;
 
 /** A bounded set of entry id suffixes can rule out a KV lookup, never establish a hit. */
 export const ENTRY_SUFFIX_LENGTH = 3;
-export const MAX_ENTRY_SUFFIXES = 256;
+// A packed ASCII index fits twice as many entries as a JSON list in
+// the same 1.5 KiB. Never send a partial index.
+export const MAX_ENTRY_SUFFIXES = 512;
 
 /** One small, unbuilt route body may accompany a lease request. The scope supplies the fence. */
 export const MAX_FIRST_GET_BYTES = 4096;
@@ -390,14 +392,16 @@ export const currentGenerationSummarySchema = z.object({
 });
 export type CurrentGenerationSummary = z.infer<typeof currentGenerationSummarySchema>;
 
-const suffixSchema = z.string().length(ENTRY_SUFFIX_LENGTH);
 export const startAttemptResponseSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('leased'),
     /** When present the attempt already ended. A normal lease still needs upload and commit. */
     completed: commitResponseSchema.optional(),
     /** Every entry in this scope at the grant, or omitted if it would not fit. */
-    entrySuffixes: z.array(suffixSchema).max(MAX_ENTRY_SUFFIXES).optional(),
+    packedEntrySuffixes: z
+      .string()
+      .max(MAX_ENTRY_SUFFIXES * ENTRY_SUFFIX_LENGTH)
+      .optional(),
     attemptId: z.string().min(1),
     entryId: z.string().min(1),
     fencingToken: z.number().int().positive(),

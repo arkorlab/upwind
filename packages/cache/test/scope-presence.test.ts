@@ -17,7 +17,7 @@ function grant(entryId: string, entrySuffixes?: string[]): StartAttemptResponse 
     leaseExpiresAt: Date.now() + 5000,
     dependencyRevision: 0,
     current: null,
-    ...(entrySuffixes !== undefined && { entrySuffixes }),
+    ...(entrySuffixes !== undefined && { packedEntrySuffixes: entrySuffixes.join('') }),
   };
 }
 
@@ -118,7 +118,12 @@ describe('recent scope entries on GET misses', () => {
   });
 
   it('only asks for a first GET, and does not trust a partial or missing answer', () => {
-    for (const answer of [grant('first'), grant('first', ['old'])]) {
+    for (const answer of [
+      grant('first'),
+      grant('first', ['old']),
+      grant('first', ['for', 'sta']),
+      grant('first', ['rst', 'x']),
+    ]) {
       const presence = new ScopePresence();
       expect(presence.ask({ ...miss, reason: 'manual' })).toBeUndefined();
       expect(presence.ask({ ...miss, replaces: 'original' })).toBeUndefined();
@@ -143,6 +148,17 @@ describe('recent scope entries on GET misses', () => {
     expect(presence.absent('unseen', 0)).toBe(false);
     expect(presence.absent('unseen', 5000)).toBe(true);
     expect(presence.absent('unseen', 5000)).toBe(false);
+  });
+
+  it('retains a larger scope on the same lease reply without increasing its byte budget', () => {
+    const presence = new ScopePresence();
+    const suffixes = Array.from({ length: 400 }, (_, n) => String(n).padStart(3, '0'));
+    const answer = grant('first000', suffixes);
+    const encoded = new TextEncoder().encode(JSON.stringify(answer));
+    expect(encoded.byteLength).toBeLessThan(1536);
+    presence.note(answer, presence.ask(miss));
+    expect(presence.absent('last399', 5000)).toBe(false);
+    expect(presence.absent('unseen', 5000)).toBe(true);
   });
 
   it('falls back to normal reads once the scope fills the budget', () => {

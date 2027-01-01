@@ -48,16 +48,25 @@ function withPresence(sql: SqlStorage, grant: Grant, request: Contract.StartAtte
   )
     return grant;
   const scope = requireActiveScope(sql);
-  if (isRefusal(scope) || scope.entry_count > MAX_ENTRY_SUFFIXES) return grant;
-  // Read at most one extra row even if the count is behind. This is a covering index.
-  const ids = sql
-    .exec<{ entry_id: string }>(
-      'SELECT entry_id FROM entries ORDER BY entry_id LIMIT ?',
-      MAX_ENTRY_SUFFIXES + 1,
+  if (isRefusal(scope) || scope.entry_count >= MAX_ENTRY_SUFFIXES) return grant;
+  // The primary key covers this bounded scan. Return one fixed-width string,
+  // even across the Durable Object boundary. The last row is a sentinel in
+  // case the count lags behind the index.
+  const { total, suffixes } = sql
+    .exec<{ total: number; suffixes: string | null }>(
+      `SELECT count(*) AS total, group_concat(substr(entry_id, ?), '') AS suffixes
+       FROM (SELECT entry_id FROM entries ORDER BY entry_id LIMIT ?)`,
+      -ENTRY_SUFFIX_LENGTH,
+      MAX_ENTRY_SUFFIXES,
     )
-    .toArray();
-  if (ids.length > MAX_ENTRY_SUFFIXES) return grant;
-  return { ...grant, entrySuffixes: ids.map(({ entry_id: id }) => id.slice(-ENTRY_SUFFIX_LENGTH)) };
+    .one();
+  if (
+    suffixes === null ||
+    total >= MAX_ENTRY_SUFFIXES ||
+    suffixes.length !== total * ENTRY_SUFFIX_LENGTH
+  )
+    return grant;
+  return { ...grant, packedEntrySuffixes: suffixes };
 }
 
 /** The lease and the commit use the same mutation pipeline as any other regeneration.

@@ -6,9 +6,9 @@ import {
   r2BlobKey,
 } from '@stayingupwind/core/cache';
 import { createId, decodeUtf8, encodeUtf8 } from '@stayingupwind/core/util';
-import { MAX_FIRST_GET_BYTES, signCacheToken } from '@stayingupwind/host/cache';
+import { MAX_ENTRY_SUFFIXES, MAX_FIRST_GET_BYTES, signCacheToken } from '@stayingupwind/host/cache';
 import type { AttemptOutcome, AttemptRequest, FetchLike } from '@stayingupwind/runtime/cache-host';
-import { createExecutionContext } from 'cloudflare:test';
+import { createExecutionContext, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { assert, describe, expect, it, vi } from 'vitest';
 
@@ -179,6 +179,40 @@ describe('a small unbuilt GET on the cache gateway', () => {
     expect(sizes[0]?.length).toBe(sizes[0]?.count);
     expect(sizes[0]?.count).toBeLessThan(16_384);
   });
+
+  it.each([
+    { count: 300, complete: true },
+    { count: MAX_ENTRY_SUFFIXES + 1, complete: false },
+  ])(
+    'skips KV only for a complete index on the same lease ($count entries)',
+    async ({ count, complete }) => {
+      const { host, stub, send } = await setup();
+      // Populate the covering index without making hundreds of separate lease requests.
+      const ids = Array.from({ length: count }, (_, n) => String(n).padStart(3, '0'));
+      await runInDurableObject(stub, (_, state) => {
+        const { sql } = state.storage;
+        sql.exec(
+          `INSERT INTO entries (entry_id, kind, cache_key_digest, key_descriptor,
+           created_at, created_revision, revision, record_revision, kv_revision,
+           publication, regeneration, failed_count, updated_at, fencing_max, seq_max)
+         SELECT 'ent_' || value, 'app-route', value, '{}',
+           ?, 1, 1, 1, 1, 'none', 'idle', 0, ?, 0, 0 FROM json_each(?)`,
+          Date.now(),
+          Date.now(),
+          JSON.stringify(ids),
+        );
+        // With a stale low count only the sentinel row can detect a truncated scan.
+        sql.exec('UPDATE scope SET entry_count = entry_count + ?', complete ? ids.length : 1);
+      });
+      const grant = grantOf(await host.startAttempt(miss));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(host.absentFromScope?.(grant.entryId, 5000)).toBe(false);
+      for (const id of ids) expect(host.absentFromScope?.(`existing-${id}`, 5000)).toBe(false);
+      const fresh = grant.entryId.endsWith('zzz') ? 'new-yyy' : 'new-zzz';
+      expect(host.absentFromScope?.(fresh, 5000)).toBe(complete);
+      expect(host.absentFromScope?.(fresh, 5000)).toBe(false);
+    },
+  );
 
   it('reports an absent suffix only once and never reports the grant itself as absent', async () => {
     const { host } = await setup();
