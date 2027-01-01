@@ -117,11 +117,10 @@ export async function checkFirstLease(
     readonly synced: Promise<boolean>;
   },
 ): Promise<RegenerationOutcome | undefined> {
-  const deferred = runtime.host.maxFirstGetBytes !== undefined && kept.render.html.byteLength > 0;
   if (
     target.reason !== 'miss' ||
     target.replaces !== null ||
-    (!deferred && !runtime.tags.syncedWithinHold(kept.observedAt)) ||
+    (kept.render.html.byteLength === 0 && !runtime.tags.syncedWithinHold(kept.observedAt)) ||
     runtime.tags.syncedWithinHold(askedAt) ||
     !(await settledWithin(synced, false))
   )

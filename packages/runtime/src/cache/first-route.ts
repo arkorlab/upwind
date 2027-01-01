@@ -48,13 +48,20 @@ async function leaseFirst(
     // The complete render is ready to send. Give workerd time to deliver it
     // before asking the region. A follower needing a pull checks that render
     // against its own pull before competing for the lease (checkFirstLease).
-    if (
-      entryId !== undefined &&
-      input.pendingGet === undefined &&
-      input.runtime.host.maxFirstGetBytes !== undefined &&
-      first.render.html.byteLength > 0
-    ) {
-      await yieldFirstWrite(input.runtime, entryId, first);
+    if (first.render.html.byteLength > 0) {
+      if (
+        entryId !== undefined &&
+        input.pendingGet === undefined &&
+        input.runtime.host.maxFirstGetBytes !== undefined
+      ) {
+        await yieldFirstWrite(input.runtime, entryId, first);
+      } else {
+        // A late record can land during rendering. Even the follow-up
+        // check for a nearby copy should leave a turn for delivery.
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
     }
     if (input.pendingGet !== undefined && !(await confirmedMiss(input, first)))
       return { kind: 'refused', reason: 'the original read did not confirm a miss' };

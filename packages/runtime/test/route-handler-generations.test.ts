@@ -384,6 +384,39 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, path, NOW + 12_000)).resolves.toStrictEqual(first);
   });
 
+  it('gives a completed GET a turn before checking a miss that landed during rendering', async () => {
+    const { cache, pending, requestRoute, authority } = deployment();
+    const started = Promise.withResolvers<true>();
+    const gate = Promise.withResolvers<undefined>();
+    vi.spyOn(cache.host, 'readRecord').mockImplementationOnce(() => {
+      started.resolve(true);
+      return gate.promise;
+    });
+    const nearby = vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValue(undefined);
+    vi.spyOn(cache, 'log').mockImplementation(vi.fn());
+    vi.mocked(invokeNodeHandler).mockImplementationOnce(() => {
+      gate.resolve(undefined);
+      return Promise.resolve(
+        Response.json('late', { headers: { 'cache-control': 's-maxage=3600' } }),
+      );
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const reply = requestRoute(DAILY, '/daily/late');
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(200);
+      await expect((await reply).json()).resolves.toBe('late');
+      expect(nearby).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(undefined);
+      await vi.advanceTimersByTimeAsync(2);
+      vi.useRealTimers();
+      await Promise.all(pending);
+    }
+    expect(nearby).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
   it('starts the first GET at 200 ms even after an unrelated invalidation', async () => {
     const { requestRoute, cache, pending } = deployment();
     const gate = Promise.withResolvers<Uint8Array | undefined>();
@@ -976,6 +1009,41 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, path)).resolves.toStrictEqual(body);
     expect(lease).toHaveBeenCalledTimes(1);
     expect(authority.commits).toHaveLength(1);
+  });
+
+  it('reuses a non-empty GET while an ordinary host has yet to grant its first lease', async () => {
+    const { requestRoute, cache, authority, pending } = deployment();
+    // Node and other hosts without a combined upload start with an ordinary request.
+    Object.defineProperty(cache.host, 'maxFirstGetBytes', { value: undefined });
+    const start = cache.host.startAttempt.bind(cache.host);
+    const ready = Promise.withResolvers<true>();
+    const grant = Promise.withResolvers<true>();
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
+      ready.resolve(true);
+      await grant.promise;
+      return start(input);
+    });
+    const pulling = Promise.withResolvers<true>();
+    const delta = cache.host.tagsDelta.bind(cache.host);
+    vi.spyOn(cache.host, 'tagsDelta').mockImplementationOnce(async (...args) => {
+      await pulling.promise;
+      return delta(...args);
+    });
+    const path = '/daily/ordinary';
+    try {
+      const first = await requestRoute(DAILY, path);
+      const body: unknown = await first.json();
+      await ready.promise;
+      const next = await requestRoute(DAILY, path, NOW + 20);
+      await expect(next.json()).resolves.toStrictEqual(body);
+      expect(lease).toHaveBeenCalledTimes(1);
+    } finally {
+      grant.resolve(true);
+      pulling.resolve(true);
+      await Promise.all(pending);
+    }
+    expect(authority.commits).toHaveLength(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
   it('lets a cold follower check its own tags and bounds the delay even under sustained reads', async () => {
