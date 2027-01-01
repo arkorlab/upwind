@@ -2,8 +2,10 @@
 
 **English** · [日本語](REPORT.ja.md)
 
-The same two Next.js apps, built for Cloudflare Workers with Upwind 0.9.0, OpenNext 1.21.2 and vinext
-1.4.9, beside a plain `next build`. Measured on 2026-12-26.
+**Historical results from 2026-12-26.** We built the same two Next.js apps for Cloudflare Workers
+with Upwind 0.9.0, OpenNext 1.21.2 and vinext 1.4.9, alongside a plain `next build`.
+The [original lockfiles](https://github.com/arkorlab/upwind/tree/3706b4587a280882621181ddc61fdd70309adfdc/benchmarks/build-comparison)
+record the versions used here. The benchmark now uses newer dependencies.
 
 - **Upwind is the one that passes every check.** On an app with Cache Components, OpenNext failed to
   revalidate the prerendered shell by tag, and vinext does not prerender the shell.

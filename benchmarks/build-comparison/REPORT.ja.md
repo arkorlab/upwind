@@ -2,8 +2,10 @@
 
 [English](REPORT.md) · **日本語**
 
-同じ 2 つの Next.js アプリを、Upwind 0.9.0、OpenNext 1.21.2、vinext 1.4.9 で Cloudflare Workers 向けに
-ビルドし、通常の `next build` と並べました。2026-12-26 の計測です。
+**2026-12-26 の計測結果です。** 同じ 2 つの Next.js アプリを、Upwind 0.9.0、OpenNext 1.21.2、vinext 1.4.9
+で Cloudflare Workers 向けにビルドし、通常の `next build` と比べました。
+[計測時のロックファイル](https://github.com/arkorlab/upwind/tree/3706b4587a280882621181ddc61fdd70309adfdc/benchmarks/build-comparison)
+で各パッケージのバージョンを確認できます。現在のベンチマークでは依存関係を更新しています。
 
 - **すべての確認に合格したのは Upwind だけです。** Cache Components を使うアプリで、OpenNext はプリレンダリング
   したシェルをタグで再検証できず、vinext はシェルをプリレンダリングしません。

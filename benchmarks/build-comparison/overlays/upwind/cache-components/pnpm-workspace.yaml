@@ -16,3 +16,6 @@ minimumReleaseAgeExclude:
 # No implicit install before a script: OpenNext runs `next build` through `pnpm run`, inside the time
 # that is measured.
 verifyDepsBeforeRun: false
+# The local Workers toolchain still pins ws below the fixes in 8.23.4.
+overrides:
+  'ws@>=8.0.0 <8.23.4': 8.23.4

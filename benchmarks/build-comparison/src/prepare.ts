@@ -15,7 +15,7 @@
  * it pins, so the install is not a frozen one, and the report says which commit was packed.
  */
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { COMMON_OPTIONS, commonOptions, parseArgs } from './lib/options.ts';
@@ -95,7 +95,7 @@ async function readTarballs(directory: string): Promise<Tarballs> {
  * Points an application at the packed packages: the two it names itself, and through `overrides`
  * the two those depend on, which would otherwise come from the registry.
  */
-async function useTarballs(appDir: string, tarballs: Tarballs): Promise<void> {
+export async function useTarballs(appDir: string, tarballs: Tarballs): Promise<void> {
   const file = path.join(appDir, 'package.json');
   const manifest = JSON.parse(await readFile(file, 'utf8')) as {
     devDependencies?: Record<string, string>;
@@ -107,10 +107,16 @@ async function useTarballs(appDir: string, tarballs: Tarballs): Promise<void> {
     if (name in manifest.devDependencies) {
       manifest.devDependencies[name] = specifier;
     }
-    overrides.push(`  ${JSON.stringify(name)}: ${JSON.stringify(specifier)}\n`);
+    overrides.push(`  ${JSON.stringify(name)}: ${JSON.stringify(specifier)}`);
   }
   await writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`);
-  await appendFile(path.join(appDir, 'pnpm-workspace.yaml'), `overrides:\n${overrides.join('')}`);
+  // A second overrides key would invalidate the workspace or discard the overlay's security pins.
+  const workspace = path.join(appDir, 'pnpm-workspace.yaml');
+  const lines = (await readFile(workspace, 'utf8')).trimEnd().split(/\r?\n/u);
+  const header = lines.indexOf('overrides:');
+  if (header === -1) lines.push('overrides:', ...overrides);
+  else lines.splice(header + 1, 0, ...overrides);
+  await writeFile(workspace, `${lines.join('\n')}\n`);
 }
 
 async function main(): Promise<void> {
