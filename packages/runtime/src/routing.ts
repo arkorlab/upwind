@@ -288,7 +288,7 @@ function answeringEntrypoint(store: Store, route: string): Entrypoint | undefine
 }
 
 /**
- * What a route answered, under the status a middleware rewrote the request with.
+ * What a route answered, under the status a middleware continued the request with.
  *
  * Next.js's router puts a middleware's status on the response before the route renders
  * (`res.statusCode = middlewareRes.status`, in `resolve-routes.ts`), and a render that sets none

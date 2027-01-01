@@ -393,7 +393,7 @@ async function routeAndServe(
     target: routed.invocationTarget,
     asked: askedOf(request, input.initURL, url, trace.rewrite),
     headers: routed.resolvedHeaders,
-    // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
+    // The status the middleware continued with. The edge names it where it ran the middleware.
     status: trace.status ?? edgeRewriteStatusOf(request.headers),
     changes: () => requestChanges(requestHeaders, trace.requestHeaders),
   });

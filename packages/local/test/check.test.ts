@@ -15941,9 +15941,13 @@ describe('what the check makes of the middleware', () => {
       ]);
     });
 
-    it.each([404, 418])(
-      'accepts a captured %s same-URL rewrite handed to the Function for documents and parts',
-      async (status) => {
+    it.each([
+      { status: 404, continuation: 'rewrite' },
+      { status: 418, continuation: 'rewrite' },
+      { status: 503, continuation: 'next' },
+    ])(
+      'accepts a captured $continuation status $status handed to the Function for documents and parts',
+      async ({ status, continuation }) => {
         const routes = [
           await routeOf('/', FRONT + REST, {
             complete: true,
@@ -15951,7 +15955,12 @@ describe('what the check makes of the middleware', () => {
             payload: 'payload bytes',
           }),
         ];
-        decisions.set('/', { 'x-middleware-rewrite': '/', connection: 'x-middleware-rewrite' });
+        decisions.set(
+          '/',
+          continuation === 'next'
+            ? { 'x-middleware-next': '1' }
+            : { 'x-middleware-rewrite': '/', connection: 'x-middleware-rewrite' },
+        );
         decisionStatuses.set('/', status);
         const account = 'passthrough;reason=rewrite-status;mw=hit';
         answers.set('/', handedOnAs(account));
@@ -15970,7 +15979,7 @@ describe('what the check makes of the middleware', () => {
           skipped: [
             {
               path: '/',
-              reason: "the application's middleware gave its rewrite a status",
+              reason: "the application's middleware supplied a response status",
             },
           ],
         });

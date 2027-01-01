@@ -16,9 +16,8 @@ export const MIDDLEWARE_DONE_HEADER = 'x-arkor-middleware-done';
  */
 export const MIDDLEWARE_ETAG_HEADER = 'x-arkor-middleware-etag';
 /**
- * The status the middleware the edge ran (`MIDDLEWARE_DONE_HEADER`) gave its rewrite, where it gave
- * one other than 200: the route it rewrote to is answered under it, as one is whose middleware the
- * runtime ran itself (`withRewriteStatus`), and the middleware is not run again to learn it.
+ * The non-200 status of a middleware continuation (`next` or a same-origin rewrite). The runtime
+ * answers the route under it just as when it ran the middleware itself (`withRewriteStatus`).
  *
  * The runtime reads this header only when it routes a request whole. A resume continues a document
  * whose status went out with the shell the edge served, and a regeneration is asked for a route the

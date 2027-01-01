@@ -41,7 +41,6 @@ export const FROM_STORAGE = 'static;';
 export const SHELL_ANSWER = 'shell';
 export const CLAIMED = 'claimed by a redirect or rewrite of next.config';
 export const HTTP_OK = 200;
-const REWRITE_HEADER = 'x-middleware-rewrite';
 const SERVER_ERROR_MIN = 500;
 /**
  * How long one answer may take, to its last byte. A document that never ends is a failure of its
@@ -417,7 +416,7 @@ async function jsonOf(response: Response, what: string): Promise<unknown> {
   }
 }
 
-/** A captured middleware answer, including the status the edge keeps for an internal rewrite. */
+/** A captured middleware answer, including the status the edge keeps on continuation. */
 export type KeptMiddlewareResult = MiddlewareResult & {
   readonly rewriteStatus?: number | undefined;
 };
@@ -489,9 +488,7 @@ export async function keptOf(
   return {
     ...kept,
     decided:
-      decided.kind === 'continue' &&
-      answered.status !== HTTP_OK &&
-      answered.headers.has(REWRITE_HEADER)
+      decided.kind === 'continue' && answered.status !== HTTP_OK
         ? { ...decided, rewriteStatus: answered.status }
         : decided,
   };
