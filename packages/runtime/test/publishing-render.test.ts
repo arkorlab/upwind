@@ -1968,23 +1968,31 @@ describe('a regeneration the isolate is asked for while it publishes one of the 
     expect(later.kind === 'busy' && later.publishing).toBeUndefined();
   });
 
-  it.each(['host', 'web crypto'])(
-    'goes to the host when %s cannot derive the entry id, and its render answers the next',
-    async (source) => {
+  it.each([
+    {
+      source: 'the host hash',
+      fail(runtime: CacheRuntime, error: Error) {
+        vi.spyOn(runtime.host, 'entryIdFor').mockImplementationOnce(() => {
+          throw error;
+        });
+      },
+    },
+    {
+      source: 'Web Crypto',
+      fail(runtime: CacheRuntime, error: Error) {
+        Object.defineProperty(runtime.host, 'entryIdFor', { value: undefined });
+        vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(error);
+      },
+    },
+  ])(
+    'goes to the host when $source cannot derive the entry id, and its render answers the next',
+    async (scenario) => {
       rendering();
       const authority = fakeAuthority(SCOPE);
       const commits = holdingCommits(authority);
       const runtime = runtimeFor(commits.fetchImpl);
       const behind: Promise<unknown>[] = [];
-      const error = new Error('no digest here');
-      if (source === 'host') {
-        vi.spyOn(runtime.host, 'entryIdFor').mockImplementationOnce(() => {
-          throw error;
-        });
-      } else {
-        Object.defineProperty(runtime.host, 'entryIdFor', { value: undefined });
-        vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(error);
-      }
+      scenario.fail(runtime, new Error('no digest here'));
 
       const first = await regenerateFeed(runtime, behind);
       const second = await regenerateFeed(runtime, behind);

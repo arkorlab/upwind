@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { captureGet } from '../src/capture-get.ts';
 import { closeNodeHttpBridge, invokeNodeHandler } from '../src/node-http-bridge.ts';
 
 async function bodyOf(request: IncomingMessage): Promise<string> {
@@ -24,6 +25,64 @@ describe('real Node HTTP bridge', () => {
   });
 
   afterAll(closeNodeHttpBridge);
+
+  it('captures a synthetic static GET without a socket and retains work after the response', async () => {
+    const local = vi.fn(captureGet);
+    const held: Promise<unknown>[] = [];
+    const release = Promise.withResolvers<true>();
+    const request = new Request('http://localhost:3000/daily/small');
+    try {
+      const answer = await invokeNodeHandler({
+        request,
+        captureGet: local,
+        url: '/daily/small?id=small',
+        requestMeta: { minimalMode: true },
+        waitUntil: (work) => {
+          held.push(work);
+        },
+        handler: async (req, res) => {
+          expect(req.url).toBe('/daily/small?id=small');
+          expect(req.headers['x-upwind-node-dispatch']).toBeUndefined();
+          res.setHeader('location', '/first');
+          res.appendHeader('location', '/last');
+          res.setHeader('content-type', 'text/csv');
+          res.end('a,b');
+          await release.promise;
+        },
+      });
+      expect(local).toHaveBeenCalledWith(request, '/daily/small?id=small');
+      expect(answer.headers.get('location')).toBe('/last');
+      expect(answer.headers.get('content-type')).toBe('text/csv');
+      await expect(answer.text()).resolves.toBe('a,b');
+      expect(held).toHaveLength(1);
+    } finally {
+      release.resolve(true);
+      await Promise.all(held);
+    }
+  });
+
+  it('closes an in-process GET cancelled before its headers', async () => {
+    const abort = new AbortController();
+    const entered = Promise.withResolvers<true>();
+    const closed = Promise.withResolvers<true>();
+    const answer = invokeNodeHandler({
+      request: new Request('http://localhost:3000/daily/pending', { signal: abort.signal }),
+      requestMeta: {},
+      captureGet,
+      waitUntil: vi.fn(),
+      handler: async (_req, res) => {
+        res.once('close', () => {
+          closed.resolve(true);
+        });
+        entered.resolve(true);
+        await closed.promise;
+      },
+    });
+    await entered.promise;
+    abort.abort();
+    await expect(answer).rejects.toThrow('Static GET cancelled');
+    await expect(closed.promise).resolves.toBe(true);
+  });
 
   it('observes handler and fallback exceptions without leaking either through the client response', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {

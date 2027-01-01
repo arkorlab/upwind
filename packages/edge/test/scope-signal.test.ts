@@ -206,9 +206,61 @@ describe('where a scope stands, as the edge comes to know it', () => {
 
   afterEach(restore);
 
-  it('checks a clean scope once at the end of a burst, without extending the hold', async () => {
+  it.each([0, 1])(
+    'refreshes a busy scope at revision %i once when the hold ends',
+    async (revision) => {
+      const scopeId = scopeOfItsOwn();
+      const cache = `signals-${crypto.randomUUID()}`;
+      const answered = authority(() => {
+        return {
+          revision: 2,
+          invalidatedAt: Date.now(),
+          tags: [],
+          truncated: false,
+          announced: true,
+        };
+      });
+      const runtime = runtimeOf();
+      const host = hostOf(cache, answered.source);
+      const behind: Promise<void>[] = [];
+      const request = {
+        runtime,
+        host,
+        waitUntil: (work: Promise<void>) => {
+          behind.push(work);
+        },
+      };
+      runtime.memory.scopes.set(scopeId, {
+        revision,
+        invalidatedAt: revision === 0 ? null : NOW,
+        checkedAt: NOW,
+      });
+      const ready = await caches.open(cache);
+      const gate = Promise.withResolvers<Cache>();
+      const opened = vi.spyOn(caches, 'open').mockReturnValueOnce(gate.promise);
+      await vi.advanceTimersByTimeAsync(100);
+      const scheduled = lookAtScope(request, scopeId, 'passthrough');
+      await lookAtScope(request, scopeId, 'passthrough');
+      await vi.advanceTimersByTimeAsync(149);
+      expect(opened).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      // The first request after the hold and the timer both need this same copy.
+      const expired = lookAtScope(request, scopeId);
+      const reads = opened.mock.calls.length;
+      gate.resolve(ready);
+      await Promise.all([scheduled, expired]);
+      expect(reads).toBe(1);
+      await Promise.all(behind);
+      expect(answered.asked()).toBe(1);
+      expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(2);
+      await lookAtScope(request, scopeId);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('checks an expired scope even if a scheduled refresh has not run', async () => {
     const scopeId = scopeOfItsOwn();
-    const cache = `signals-${crypto.randomUUID()}`;
+    const runtime = runtimeOf();
     const answered = authority(() => {
       return {
         revision: 2,
@@ -218,8 +270,7 @@ describe('where a scope stands, as the edge comes to know it', () => {
         announced: true,
       };
     });
-    const runtime = runtimeOf();
-    const host = hostOf(cache, answered.source);
+    const host = hostOf(`signals-${crypto.randomUUID()}`, answered.source);
     const behind: Promise<void>[] = [];
     const request = {
       runtime,
@@ -229,19 +280,15 @@ describe('where a scope stands, as the edge comes to know it', () => {
       },
     };
     runtime.memory.scopes.set(scopeId, { revision: 0, invalidatedAt: null, checkedAt: NOW });
-    const opened = vi.spyOn(caches, 'open');
-    await vi.advanceTimersByTimeAsync(100);
     const scheduled = lookAtScope(request, scopeId, 'passthrough');
-    await lookAtScope(request, scopeId, 'passthrough');
-    await vi.advanceTimersByTimeAsync(149);
-    expect(opened).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await scheduled;
+    vi.setSystemTime(NOW + 250);
+    await lookAtScope(request, scopeId);
     await Promise.all(behind);
-    expect(answered.asked()).toBe(1);
     expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(2);
-    await lookAtScope(request, scopeId, 'passthrough');
-    expect(vi.getTimerCount()).toBe(0);
+    const opened = vi.spyOn(caches, 'open');
+    await vi.advanceTimersByTimeAsync(250);
+    await scheduled;
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it('is asked of the authority, taken in, and kept for the data center’s other isolates', async () => {

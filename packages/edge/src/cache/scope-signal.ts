@@ -56,7 +56,6 @@ import { encodedScopeId } from './scope-identity.ts';
 
 /** How often an isolate looks at its data center's copy at most. */
 const HOLD_MS = 250;
-const refreshing = new WeakSet<KnownScope>();
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
 const SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR;
@@ -478,6 +477,26 @@ function askForNone(look: ScopeLook, source: ScopeSignalSource, scopeId: string)
   askBehind(look, source, scopeId);
 }
 
+// Track ownership, never another request's I/O. A scheduled refresh can
+// be overtaken by an expired read, and a stuck read can be retried after READ_MS.
+const refreshing = new WeakMap<KnownScope, { readonly started?: number }>();
+
+/** A busy Function's next record lookup need not start beside a Cache API
+ * read. Refresh at the end of the current hold, including after invalidation.
+ * No timer will stop an ordinary read from taking over when the hold ends.
+ */
+async function refreshBehind(look: ScopeLook, scopeId: string, known: KnownScope): Promise<void> {
+  if (refreshing.has(known)) return;
+  const scheduled = {};
+  refreshing.set(known, scheduled);
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, known.checkedAt + HOLD_MS - look.runtime.now());
+  });
+  if (refreshing.get(known) !== scheduled) return;
+  refreshing.delete(known);
+  if (look.runtime.memory.scopes.get(scopeId) === known) await lookAtScope(look, scopeId);
+}
+
 /**
  * Bring this isolate's knowledge of the scope up to its data center's copy, and ask the authority
  * behind where the copy is gone, or a moment old — a minute, where the host purges it. Nothing
@@ -495,25 +514,16 @@ export async function lookAtScope(
   }
   const { runtime } = look;
   const known = runtime.memory.scopes.get(scopeId);
-  if (known !== undefined && runtime.now() - known.checkedAt < HOLD_MS) {
-    // During a run of requests handed straight to a Function, use one of
-    // their waitUntil lifetimes to refresh as the hold ends. This avoids
-    // starting the Cache API read beside the next Function's own lookup.
-    // Only a flag crosses requests. A late or abandoned timer never
-    // stops an expired scope from being checked on the ordinary path.
-    if (route !== 'passthrough' || known.revision !== 0) return;
-    const due = known.checkedAt + HOLD_MS;
-    if (refreshing.has(known)) return;
-    refreshing.add(known);
-    try {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, due - runtime.now());
-      });
-      if (runtime.memory.scopes.get(scopeId) === known) await lookAtScope(look, scopeId);
-    } finally {
-      refreshing.delete(known);
-    }
+  const now = runtime.now();
+  if (known !== undefined && now - known.checkedAt < HOLD_MS) {
+    if (route === 'passthrough') await refreshBehind(look, scopeId, known);
     return;
+  }
+  const reading = { started: now };
+  if (known !== undefined) {
+    const started = refreshing.get(known)?.started;
+    if (started !== undefined && now - started < READ_MS) return;
+    refreshing.set(known, reading);
   }
   try {
     const copy = await readCopy(look, scopeId);
@@ -531,6 +541,8 @@ export async function lookAtScope(
     // A copy that cannot be read, or taken in, is none, and the authority is asked as for one gone.
     logWarn('scope signals not looked at', { scopeId, detail: errorDetail(error) });
     askForNone(look, source, scopeId);
+  } finally {
+    if (known !== undefined && refreshing.get(known) === reading) refreshing.delete(known);
   }
 }
 

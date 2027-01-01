@@ -126,6 +126,20 @@ function retainHandler(input: InvokeInput, response: ServerResponse, handled: Pr
   handled.then(forget).catch(forget);
 }
 
+function dispatchHandler(
+  input: InvokeInput,
+  request: IncomingMessage,
+  response: ServerResponse,
+): void {
+  singleRedirectLocation(response);
+  const handled = invoke(input, request, response);
+  retainHandler(input, response, handled);
+  // eslint-disable-next-line unicorn/prefer-await -- The handler owns the streaming response independently.
+  handled.catch(() => {
+    response.destroy(new Error(HANDLER_FAILED));
+  });
+}
+
 interface Dispatch {
   readonly input: InvokeInput;
   readonly url: string;
@@ -154,14 +168,8 @@ class NodeBridge {
     this.#dispatches.delete(token as string);
     removeDispatchHeader(request);
     request.url = dispatch.url;
-    singleRedirectLocation(response);
     ownFraming(request.method, response);
-    const handled = invoke(dispatch.input, request, response);
-    retainHandler(dispatch.input, response, handled);
-    // eslint-disable-next-line unicorn/prefer-await -- The handler owns the streaming response independently.
-    handled.catch(() => {
-      response.destroy(new Error(HANDLER_FAILED));
-    });
+    dispatchHandler(dispatch.input, request, response);
   };
 
   #listen(): Promise<number> {
@@ -183,10 +191,29 @@ class NodeBridge {
   }
 
   async invoke(input: InvokeInput): Promise<Response> {
-    const port = await this.#listen();
     const source = new URL(input.request.url);
+    const url = input.url ?? `${source.pathname}${source.search}`;
+    if (
+      input.captureGet !== undefined &&
+      input.request.method === 'GET' &&
+      input.request.body === null
+    ) {
+      const { signal } = input.request;
+      signal.throwIfAborted();
+      const { req, res, answer } = input.captureGet(input.request, url);
+      const abort = () => {
+        res.destroy(new Error('Static GET cancelled', { cause: signal.reason }));
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      res.once('close', () => {
+        signal.removeEventListener('abort', abort);
+      });
+      dispatchHandler(input, req, res);
+      return answer;
+    }
+    const port = await this.#listen();
     const token = randomUUID();
-    this.#dispatches.set(token, { input, url: input.url ?? `${source.pathname}${source.search}` });
+    this.#dispatches.set(token, { input, url });
     const headers = Object.fromEntries(input.request.headers);
     headers[DISPATCH_HEADER] = token;
     headers['host'] = input.request.headers.get('host') ?? source.host;
