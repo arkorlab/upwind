@@ -208,8 +208,40 @@ async function otherBytes(
   }
 }
 
+/**
+ * Service bindings can omit Content-Length even for a short JSON answer. A
+ * lease would otherwise allocate a buffer for an entire base64 record on
+ * every grant. The room is reserved up front as before. Grow only if the
+ * native reader filled its view. A short readAtLeast means EOF on Workers.
+ */
+async function readInParts(
+  byob: ReadableStreamBYOBReader,
+  read: NativeRead,
+  capacity: number,
+  initial: number,
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let remaining = capacity;
+  let size = initial;
+  for (;;) {
+    const { value, done } = await read.call(byob, size, new Uint8Array(size));
+    if (value === undefined) break;
+    parts.push(value);
+    remaining -= value.byteLength;
+    if (done || remaining === 0 || value.byteLength < size) break;
+    size = Math.min(remaining, size + size);
+  }
+  const first = parts[0];
+  return first !== undefined && parts.length === 1 ? first : concatBytes(parts);
+}
+
 /** One sentinel byte distinguishes exact EOF from a larger answer without reading it whole. */
-export function beginBody(body: ReadableStream<Uint8Array>, limit: number, what: string): BodyRead {
+export function beginBody(
+  body: ReadableStream<Uint8Array>,
+  limit: number,
+  what: string,
+  initial = limit + 1,
+): BodyRead {
   let byob: ReadableStreamBYOBReader | undefined;
   try {
     byob = body.getReader({ mode: 'byob' });
@@ -221,7 +253,11 @@ export function beginBody(body: ReadableStream<Uint8Array>, limit: number, what:
     if (read !== undefined) {
       const capacity = limit + 1;
       try {
-        return { reader: byob, pending: read.call(byob, capacity, new Uint8Array(capacity)) };
+        const pending =
+          initial < capacity
+            ? readInParts(byob, read, capacity, initial)
+            : read.call(byob, capacity, new Uint8Array(capacity));
+        return { reader: byob, pending };
       } catch (error) {
         releaseStream(byob, `${what} reader not started`);
         byob.releaseLock();

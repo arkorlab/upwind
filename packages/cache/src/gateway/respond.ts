@@ -35,13 +35,27 @@ const STATUS_OF: Record<GatewayErrorCode, ContentfulStatusCode> = {
   internal: HTTP.INTERNAL_ERROR,
 };
 
+const encoder = new TextEncoder();
+
+/** Hono's JSON response can lose its length across a service binding. A Function
+ * then reserves space and allocates a native read buffer for the entire route
+ * maximum, even on a small lease. State the encoded length of the actual bytes.
+ */
+function envelope(c: Context, value: unknown, status: ContentfulStatusCode): Response {
+  const bytes = encoder.encode(JSON.stringify(value));
+  return c.body(bytes, status, {
+    'content-type': 'application/json',
+    'content-length': String(bytes.byteLength),
+  });
+}
+
 export function fail(c: Context, code: GatewayErrorCode, message: string): Response {
   const body: GatewayError = { ok: false, error: { code, message } };
-  return c.json(body, STATUS_OF[code]);
+  return envelope(c, body, STATUS_OF[code]);
 }
 
 export function ok(c: Context, result: unknown): Response {
-  return c.json({ ok: true as const, result });
+  return envelope(c, { ok: true, result }, HTTP.OK);
 }
 
 /** What the authority answered, as the envelope: a refusal is an error, anything else a result. */

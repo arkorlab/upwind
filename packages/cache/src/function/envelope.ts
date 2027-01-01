@@ -34,8 +34,7 @@ export const FAILURE_ENVELOPE_BYTES = FAILURE_KIB * KIB;
  * shared read room, rather than treating JSON as a raw artifact. This weights the producers'
  * string-heavy envelopes; it is not a heap bound for arbitrary JSON structures or values callers
  * retain after this read. Even the largest record envelope fits without the room's capacity
- * clamp. Only an unknown-length custom or older transport reserves the route's maximum; native
- * fixed-length responses say their actual length.
+ * clamp. A missing length still reserves the route maximum, including on a service binding.
  */
 const JSON_READ_WEIGHT = 4;
 
@@ -88,7 +87,12 @@ export async function withEnvelope<T>(
     if (response.body === null) {
       throw new SyntaxError('Unexpected end of JSON input');
     }
-    reading = beginBody(response.body, most, 'gateway envelope');
+    reading = beginBody(
+      response.body,
+      most,
+      'gateway envelope',
+      expected === undefined ? METADATA_BYTES : undefined,
+    );
     const completed = Promise.race([reading.pending, abandoned.promise]);
     waiting = true;
     if (signal.aborted) abort();

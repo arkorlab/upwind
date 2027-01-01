@@ -221,6 +221,48 @@ describe('gateway JSON envelopes share the Function read room', () => {
     vi.useRealTimers();
   });
 
+  it('uses a small native buffer when a service binding omits the lease length', async () => {
+    const result = await startResult();
+    const response = Response.json({ ok: true, result });
+    const reader = response.body!.getReader({ mode: 'byob' });
+    const prototype = Object.getPrototypeOf(reader) as ReadableStreamBYOBReader;
+    reader.releaseLock();
+    const read = vi.spyOn(prototype, 'readAtLeast');
+    await expect(
+      recordCall(
+        gateway(() => Promise.resolve(response)),
+        'start',
+      ),
+    ).resolves.toMatchObject(result);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.[0]).toBeLessThanOrEqual(CHUNK);
+    expect(roomIsFree()).toBe(true);
+  });
+
+  it.each([16 * 1024, 16 * 1024 + 1])(
+    'reads to the actual end of a %i-byte unknown-length envelope',
+    async (length) => {
+      const result = await startResult();
+      const text = JSON.stringify({ ok: true, result });
+      const source = envelopeBody(text, {
+        unknown: true,
+        extra: length - encodeUtf8(text).byteLength,
+      });
+      try {
+        await expect(
+          recordCall(
+            gateway(() => Promise.resolve(source.response)),
+            'start',
+          ),
+        ).resolves.toMatchObject(result);
+        expect(source.sent()).toBe(length);
+        expect(roomIsFree()).toBe(true);
+      } finally {
+        source.stop();
+      }
+    },
+  );
+
   it.each([
     ['start', 256 * 1024 + 2],
     ['commit', 0],
