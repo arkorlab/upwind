@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
 import { requestContextFor, withRequestContext } from '../src/cache/context.ts';
+import { answeringAtOnce, publishingKeyOf } from '../src/cache/publishing.ts';
 import { platformRevalidate } from '../src/cache/revalidate.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
 import { invokeNodeHandler } from '../src/node-bridge.ts';
@@ -251,6 +252,66 @@ describe('static GET Route Handler generations', () => {
     expect(own?.[0].request.headers.get('cookie')).toBe('theme=light');
     expect(authority.commits).toHaveLength(0);
     expect(authority.calls).not.toContain('POST /attempts');
+  });
+
+  it('shares the first GET under its lease while the commit is outstanding', async () => {
+    const { cache, requestRoute, pending, authority } = deployment();
+    const gate = Promise.withResolvers<true>();
+    const commit = cache.host.commit.bind(cache.host);
+    const held = vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return commit(...args);
+    });
+    const first = await requestRoute(DAILY, '/daily/new');
+    let second: Response;
+    try {
+      await vi.waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+      second = await requestRoute(DAILY, '/daily/new', NOW + 10);
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+      expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
+    } finally {
+      gate.resolve(true);
+      await Promise.all(pending);
+    }
+    expect(await second.text()).toBe(await first.text());
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it('does not lend the render before a tag pull or after a missed invalidation', async () => {
+    const { cache, requestRoute, pending } = deployment();
+    const tags = Promise.withResolvers<true>();
+    const gate = Promise.withResolvers<true>();
+    vi.spyOn(cache.host, 'tagsDelta').mockImplementationOnce(async () => {
+      await tags.promise;
+      return {
+        revision: 7,
+        floor: 0,
+        truncated: false,
+        tags: [{ value: '_N_T_/daily/new', revision: 7, staleAt: NOW - 1, hardExpireAt: NOW - 1 }],
+      };
+    });
+    const commit = cache.host.commit.bind(cache.host);
+    const held = vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return commit(...args);
+    });
+    const pathname = '/daily/new';
+    const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+    const first = await requestRoute(DAILY, pathname);
+    try {
+      await vi.waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+      await withClock(NOW + 10, async () => {
+        expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
+        tags.resolve(true);
+        await vi.waitFor(() => expect(cache.tags.revision).toBe(7));
+        expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
+      });
+    } finally {
+      tags.resolve(true);
+      gate.resolve(true);
+      await first.text();
+      await Promise.all(pending);
+    }
   });
 
   it('does not replace an entry that the host says is already fresh', async () => {

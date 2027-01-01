@@ -524,7 +524,9 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
       (first) => withLease(input, entryId, kept, first),
     );
   }
-  return withLease(input, entryId, kept);
+  const outcome = await withLease(input, entryId, kept);
+  if (outcome.kind === 'accepted') input.waitUntil(outcome.published);
+  return outcome;
 }
 
 async function withLease(
@@ -544,8 +546,8 @@ async function withLease(
   // since. Handed to the runtime as well, whatever the lease says: a pull cut off with its request
   // would be the one every later sync of this isolate joins for a hold (`TagState.sync`).
   const askedAt = nowMs();
-  // A first GET already rendered against an earlier view. Only later requests benefit from
-  // its pull, and its publication can claim no part of it.
+  // A first GET already rendered against an earlier view. Its pull may let later requests
+  // share the render, but its publication can claim no part of it.
   const synced = runtime.tags.sync(runtime.host, askedAt, { force: first === undefined });
   input.waitUntil(synced);
   let lease: AttemptOutcome;
@@ -596,8 +598,7 @@ async function withLease(
   const began = performance.now();
   const stopHeartbeat = heartbeat(input, lease);
   if (first !== undefined) {
-    const published = publish(input, lease, first, stopHeartbeat);
-    return { kind: 'accepted', render: first.render, published };
+    return publishRender(input, lease, first, { key, stopHeartbeat, share: true });
   }
   // What the render's reads were judged against, of each tag they were judged under (`HeldTags`).
   const held = new HeldTags();
@@ -637,38 +638,53 @@ async function withLease(
       ...(error instanceof RenderFailureError && { renderFailed: true }),
     };
   }
+  return publishRender(
+    input,
+    lease,
+    {
+      render: captured,
+      observedTagRevision: observed.tagRevision,
+      observedLosses: observed.losses,
+      observedAt: askedAt,
+      held,
+      began,
+      at: nowMs(),
+    },
+    { key, stopHeartbeat, share: viewed },
+  );
+}
+
+/** A leased render, shared while it publishes only under the tag view it actually read. */
+function publishRender(
+  input: RegenerationInput,
+  lease: Leased,
+  completed: CompletedRender,
+  options: { readonly key: string; readonly stopHeartbeat: () => void; readonly share: boolean },
+): RegenerationOutcome {
+  const { runtime, target } = input;
+  const { render, observedAt, observedTagRevision, observedLosses, held } = completed;
   // What this isolate holds of the entry is the generation the render replaces. Let go of it with
   // the answer rather than with the commit, so that a request after the answer asks the host —
   // which says the same until the commit has landed, and the replacement from then on — however
   // long this isolate then takes to hear the commit answered.
   forgetRecord(runtime, lease.entryId);
-  const publishing = publish(
-    input,
-    lease,
-    { render: captured, observedTagRevision: observed.tagRevision, held, began, at: nowMs() },
-    stopHeartbeat,
-  );
-  // Kept to answer for the entry only where its own pull answered. One that did not was rendered
-  // against a view older than the moment it asked for one, which its answers would be judged from.
-  const published = viewed
+  const publishing = publish(input, lease, completed, options.stopHeartbeat);
+  const published = options.share
     ? answeringUntilSettled(
         runtime,
-        key,
+        options.key,
         {
-          render: { ...captured, headers: generationHeadersFor(target.descriptor.kind, captured) },
+          render: { ...render, headers: generationHeadersFor(target.descriptor.kind, render) },
           attemptId: lease.attemptId,
-          tags: [
-            ...generationTagValues(target.descriptor, captured, lease.entryId, target.isClass),
-          ],
-          observedTagRevision: observed.tagRevision,
-          observedLosses: observed.losses,
+          tags: [...generationTagValues(target.descriptor, render, lease.entryId, target.isClass)],
+          observedTagRevision,
+          observedLosses,
           held,
-          observedAt: askedAt,
+          observedAt,
           published: publishing,
         },
         publishing,
       )
     : publishing;
-  input.waitUntil(published);
-  return { kind: 'accepted', render: captured, published };
+  return { kind: 'accepted', render, published };
 }

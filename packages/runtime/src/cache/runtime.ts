@@ -94,7 +94,7 @@ export interface Publishing {
    * says of each (`HeldTags.revisionOf`), and what it answers by while the commit is out.
    */
   readonly held: HeldTags;
-  /** When the pull that brought the view to that revision was asked for, by the isolate's clock. */
+  /** When the pull was asked for, or the start of a first GET rendered ahead of the pull. */
   readonly observedAt: number;
   /**
    * The publish itself, settled once the host has answered its commit: what a request answered from

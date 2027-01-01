@@ -173,7 +173,11 @@ export function answeringAtOnce(
   entryId: string | undefined,
 ): Publishing | undefined {
   const publishing = publishingFor(runtime, reason, entryId);
-  if (publishing === undefined || nowMs() - publishing.observedAt >= runtime.holdMs) {
+  if (publishing === undefined) return undefined;
+  // An unbuilt GET can already hold the lease while its pull is still out. Its render time
+  // bounds the hold but cannot by itself establish that the isolate has a current view.
+  const now = nowMs();
+  if (now - publishing.observedAt >= runtime.holdMs || !runtime.tags.syncedWithinHold(now)) {
     return undefined;
   }
   return unmovedSince(runtime, publishing) ? publishing : undefined;

@@ -8,6 +8,8 @@ const SERVER_ERROR = 500;
 export interface CompletedRender {
   readonly render: StaticRender;
   readonly observedTagRevision: number;
+  readonly observedLosses: number;
+  readonly observedAt: number;
   readonly held: HeldTags;
   readonly began: number;
   readonly at: number;
@@ -35,8 +37,8 @@ async function publishFirst(start: Start, first: CompletedRender): Promise<Publi
  * An unbuilt static GET with no record used to render for every request. Keep its first byte
  * independent of the regional lease and tag pull. Only a synthetic static render may be published,
  * under the lease, fencing and supersession checks of any other miss. A tag pull after the render
- * cannot vouch for its reads, so keep its actual starting revision and never lend its bytes to
- * other requests before the host accepts them.
+ * cannot vouch for its reads. Keep its actual starting revision and losses so another request
+ * can use these bytes only under the lease and a current view that confirms it missed no mark.
  */
 export async function firstRoute(
   input: RegenerationInput,
@@ -45,7 +47,9 @@ export async function firstRoute(
 ): Promise<RegenerationOutcome> {
   const held = new HeldTags();
   const began = performance.now();
+  const observedAt = nowMs();
   const observedTagRevision = input.runtime.tags.revision;
+  const observedLosses = input.runtime.tags.losses.count;
   let render: StaticRender | undefined;
   try {
     render = await capture(held);
@@ -63,7 +67,15 @@ export async function firstRoute(
       error: `GET returned ${String(render.status)}`,
     };
   }
-  const published = publishFirst(start, { render, observedTagRevision, held, began, at: nowMs() });
+  const published = publishFirst(start, {
+    render,
+    observedTagRevision,
+    observedLosses,
+    observedAt,
+    held,
+    began,
+    at: nowMs(),
+  });
   input.waitUntil(published);
   return { kind: 'accepted', render, published };
 }
