@@ -7,11 +7,14 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  parsePublishedRoutes,
   pathFromHeader,
   pathFromHeaders,
   pathHeaders,
   pathHeaderValue,
   PLATFORM_REQUEST_HEADERS,
+  PUBLISHED_ROUTES_HEADER,
+  publishedRoutesValue,
   RESUME_PRERENDER_ESCAPED_HEADER,
   RESUME_PRERENDER_HEADER,
   WINDOWED_REVISION_HEADER,
@@ -113,7 +116,7 @@ describe('the headers a response says its invalidations under', () => {
   const WINDOWED = [WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER];
 
   it('are a pair for each kind, all under the prefix an edge takes off every answer', () => {
-    const names = [...AT_ONCE, ...WINDOWED];
+    const names = [...AT_ONCE, ...WINDOWED, PUBLISHED_ROUTES_HEADER];
 
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => !name.startsWith(PLATFORM_HEADER_PREFIX))).toStrictEqual([]);
@@ -148,5 +151,34 @@ describe('the headers a response says its invalidations under', () => {
     expect(invalidatedTagsValue(fits).length).toBeLessThanOrEqual(LONGEST);
     expect(invalidatedTagsValue(fits).split(',')).toHaveLength(fits.length);
     expect(invalidatedTagsValue(tags)).toBe('*');
+  });
+});
+
+describe('published Route Handlers', () => {
+  it('keeps each revision with the tag of its own route', () => {
+    const routes = new Map([
+      ['_N_T_/a,b', 7],
+      ['_N_T_/記事:1', 9],
+    ]);
+    expect(parsePublishedRoutes(publishedRoutesValue(routes))).toStrictEqual([
+      { tag: '_N_T_/a,b', revision: 7 },
+      { tag: '_N_T_/記事:1', revision: 9 },
+    ]);
+  });
+
+  it.each(['7:', 'a,b', '7:a,9:%', '7:a,9007199254740992:b'])(
+    'uses no partial bounds for an unreadable receipt %s',
+    (value) => {
+      expect(parsePublishedRoutes(value)).toBeUndefined();
+    },
+  );
+
+  it('never applies the latest publication to every tag when a list exceeds the header budget', () => {
+    const routes = new Map(
+      Array.from({ length: 1024 }, (_, index) => [`_N_T_/${String(index)}`, index] as const),
+    );
+    const value = publishedRoutesValue(routes);
+    expect(value).toBe('*');
+    expect(parsePublishedRoutes(value)).toBeUndefined();
   });
 });

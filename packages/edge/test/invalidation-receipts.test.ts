@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { takeInvalidation, takeWindowedInvalidation } from '../src/cache/condemned.ts';
+import {
+  takeInvalidation,
+  takePublishedRoutes,
+  takeWindowedInvalidation,
+} from '../src/cache/condemned.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { InvalidationMemory } from '../src/memory/invalidations.ts';
 
@@ -9,6 +13,25 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 describe('response invalidation revisions', () => {
+  it('retires each route at its own revision without a scope-wide tag pull', () => {
+    const memory = createEdgeMemory(() => T0);
+    takePublishedRoutes(memory, 'scope', '7:_N_T_%2Ffeed,9:_N_T_%2Fnews');
+    expect(memory.invalidations.of('scope')?.tags).toStrictEqual(
+      new Map([
+        ['_N_T_/feed', 7],
+        ['_N_T_/news', 9],
+      ]),
+    );
+    expect(memory.invalidations.responseRevisionOf('scope')).toBeUndefined();
+    takeInvalidation(memory, 'scope', { value: 'posts', bound: '5' });
+    takePublishedRoutes(memory, 'scope', '12:_N_T_%2Fnews');
+    const held = memory.invalidations.of('scope');
+    expect(held?.tags.get('posts')).toBe(5);
+    expect(held?.tags.get('_N_T_/news')).toBe(12);
+    expect(held?.tags.get('_N_T_/feed')).toBe(7);
+    expect(memory.invalidations.responseRevisionOf('scope')?.revision).toBe(5);
+  });
+
   it('retains the first observation of a revision through duplicate, older and legacy responses', () => {
     let now = T0;
     const memory = new InvalidationMemory(() => now);

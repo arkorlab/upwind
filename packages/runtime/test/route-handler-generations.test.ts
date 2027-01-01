@@ -265,7 +265,9 @@ describe('static GET Route Handler generations', () => {
     const first = await requestRoute(DAILY, '/daily/new');
     let second: Response;
     try {
-      await vi.waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        expect(held).toHaveBeenCalledTimes(1);
+      });
       second = await requestRoute(DAILY, '/daily/new', NOW + 10);
       expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
       expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
@@ -273,7 +275,8 @@ describe('static GET Route Handler generations', () => {
       gate.resolve(true);
       await Promise.all(pending);
     }
-    expect(await second.text()).toBe(await first.text());
+    const body = await first.text();
+    await expect(second.text()).resolves.toBe(body);
     expect(authority.commits).toHaveLength(1);
   });
 
@@ -299,11 +302,15 @@ describe('static GET Route Handler generations', () => {
     const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
     const first = await requestRoute(DAILY, pathname);
     try {
-      await vi.waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        expect(held).toHaveBeenCalledTimes(1);
+      });
       await withClock(NOW + 10, async () => {
         expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
         tags.resolve(true);
-        await vi.waitFor(() => expect(cache.tags.revision).toBe(7));
+        await vi.waitFor(() => {
+          expect(cache.tags.revision).toBe(7);
+        });
         expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
       });
     } finally {
@@ -352,8 +359,8 @@ describe('static GET Route Handler generations', () => {
     const receipt = await publish(path);
     expect(authority.commits).toHaveLength(1);
     expect(authority.invalidations).toStrictEqual([]);
-    expect([...receipt.tags]).toStrictEqual([`_N_T_${path}`]);
-    expect(receipt.revision).toBe(1);
+    expect(receipt.published).toStrictEqual(new Map([[`_N_T_${path}`, 1]]));
+    expect(receipt.revision).toBeUndefined();
     await expect(read(route, path, NOW + 1000)).resolves.toStrictEqual({ path, count: 1 });
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });

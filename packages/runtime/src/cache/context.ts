@@ -239,12 +239,28 @@ function recordedTags(): RecordedTags {
  */
 export class InvalidatedTags {
   readonly #atOnce = recordedTags();
+  #published: Map<string, number> | undefined;
   readonly #calls = new HeldCalls();
   /**
    * The tags the request invalidated with a window, and the revision that bounds them: what the
    * host recorded before the response's headers were written, as for the ones invalidated at once.
    */
   readonly windowed = recordedTags();
+
+  /**
+   * A successful manual publication retires earlier copies of just this route. Keep it
+   * apart from invalidations, and keep the bound of each GET the response published.
+   */
+  retireBefore(tags: readonly string[], revision: number): void {
+    this.#published ??= new Map();
+    for (const tag of tags) {
+      this.#published.set(tag, Math.max(this.#published.get(tag) ?? 0, revision));
+    }
+  }
+
+  get published(): ReadonlyMap<string, number> | undefined {
+    return this.#published;
+  }
 
   /** The tags the request invalidated at once. */
   get tags(): Set<string> {

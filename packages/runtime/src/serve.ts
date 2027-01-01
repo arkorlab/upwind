@@ -4,6 +4,8 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
+  PUBLISHED_ROUTES_HEADER,
+  publishedRoutesValue,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
@@ -598,7 +600,13 @@ const WINDOWED: InvalidationHeaders = {
   tags: WINDOWED_TAGS_HEADER,
   revision: WINDOWED_REVISION_HEADER,
 };
-const INVALIDATION_HEADERS = [AT_ONCE.tags, AT_ONCE.revision, WINDOWED.tags, WINDOWED.revision];
+const INVALIDATION_HEADERS = [
+  AT_ONCE.tags,
+  AT_ONCE.revision,
+  WINDOWED.tags,
+  WINDOWED.revision,
+  PUBLISHED_ROUTES_HEADER,
+];
 
 /**
  * Say `told` on `headers` under `names`: nothing for no tags, and no revision where none bounds
@@ -630,10 +638,13 @@ function tellInvalidated(
  * platform's to say.
  */
 export function withInvalidatedTags(response: Response, invalidated: InvalidatedTags): Response {
-  const { windowed } = invalidated;
+  const { windowed, published } = invalidated;
   const said = INVALIDATION_HEADERS.some((name) => response.headers.has(name));
   // A network error (`Response.error()`, status 0) has no headers to carry anything on.
-  if (response.status === 0 || (!said && invalidated.tags.size === 0 && windowed.tags.size === 0)) {
+  if (
+    response.status === 0 ||
+    (!said && published === undefined && invalidated.tags.size === 0 && windowed.tags.size === 0)
+  ) {
     return response;
   }
   return withHeadersChanged(response, (headers) => {
@@ -642,6 +653,8 @@ export function withInvalidatedTags(response: Response, invalidated: Invalidated
     }
     tellInvalidated(headers, AT_ONCE, invalidated);
     tellInvalidated(headers, WINDOWED, windowed);
+    if (published !== undefined)
+      headers.set(PUBLISHED_ROUTES_HEADER, publishedRoutesValue(published));
   });
 }
 

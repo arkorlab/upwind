@@ -13,6 +13,7 @@ import {
   MIDDLEWARE_DONE_HEADER,
   MISDIRECTED_STATUS,
   parseScopeRevision,
+  PUBLISHED_ROUTES_HEADER,
   REGENERATE_HEADER,
   SCOPE_REVISION_HEADER,
   scopeRevisionValue,
@@ -204,7 +205,7 @@ describe('passthrough before unused pointer reads', () => {
   it.each([
     { state: 'pending', read: pendingManifest, before: undefined, provisional: 7 },
     { state: 'available', read: availableManifest, before: 7, provisional: undefined },
-  ])('keeps action invalidations when the manifest is $state', async (example) => {
+  ])('keeps both response bounds with a $state manifest', async (example) => {
     const site = await seedSite({ document: pprDocument() });
     const manifest = Promise.withResolvers<Lookup<ProjectManifest>>();
     const policy = Promise.withResolvers<PolicyLookup>();
@@ -221,7 +222,11 @@ describe('passthrough before unused pointer reads', () => {
       dispatchApp: () => {
         return Promise.resolve(
           new Response('updated', {
-            headers: { [INVALIDATED_TAGS_HEADER]: 'posts', [INVALIDATED_REVISION_HEADER]: '7' },
+            headers: {
+              [INVALIDATED_TAGS_HEADER]: 'posts',
+              [INVALIDATED_REVISION_HEADER]: '7',
+              [PUBLISHED_ROUTES_HEADER]: '9:_N_T_%2Ffeed',
+            },
           }),
         );
       },
@@ -252,6 +257,7 @@ describe('passthrough before unused pointer reads', () => {
 
       await expect(response.text()).resolves.toBe('updated');
       expect(response.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+      expect(response.headers.has(PUBLISHED_ROUTES_HEADER)).toBe(false);
       // A later request may finish its own manifest read first. The deployment's own scope
       // must already reject its older generations before this Action returns to its caller.
       expect(
@@ -267,7 +273,10 @@ describe('passthrough before unused pointer reads', () => {
       await waitOnExecutionContext(ctx);
     }
 
-    expect(runtime.memory.invalidations.of('scope-of-the-manifest')?.tags.get('posts')).toBe(7);
+    const { invalidations } = runtime.memory;
+    expect(invalidations.of('scope-of-the-manifest')?.tags.get('posts')).toBe(7);
+    expect(invalidations.of('scope-of-the-manifest')?.tags.get('_N_T_/feed')).toBe(9);
+    expect(invalidations.responseRevisionOf('scope-of-the-manifest')?.revision).toBe(7);
   });
 
   it.each([

@@ -337,7 +337,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   if (descriptor.kind === 'app-route' && published.revision !== undefined) {
     // A successful API response can be followed immediately by a GET that the edge answers
     // itself. Retire only records older than the publication, without invalidating it at the host.
-    context.invalidated.add(hostTagsOf(pathTags(store, pathname)), published.revision);
+    context.invalidated.retireBefore(hostTagsOf(pathTags(store, pathname)), published.revision);
   }
   if (shared) {
     const spellings = [

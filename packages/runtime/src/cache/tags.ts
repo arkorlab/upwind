@@ -520,9 +520,7 @@ export class TagState {
    * by another that a clock reading the same moment could not tell from it. Never rejects.
    */
   async sync(host: TagHost, now: number, options: { force?: boolean } = {}): Promise<boolean> {
-    if (options.force !== true && this.syncedWithinHold(now)) {
-      return true;
-    }
+    if (options.force !== true && this.syncedWithinHold(now)) return true;
     return this.#pull(host, now);
   }
 

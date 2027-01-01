@@ -5,6 +5,7 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  PUBLISHED_ROUTES_HEADER,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '../../core/src/paas/protocol.ts';
@@ -175,6 +176,35 @@ describe('what a request invalidated at once', () => {
     expect(told.headers.get(INVALIDATED_REVISION_HEADER)).toBe('12');
     expect(quiet.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
     expect(quiet.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
+  });
+
+  it('keeps published GETs independent of invalidations with or without revisions', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.add(['posts'], 5);
+    invalidated.retireBefore(['_N_T_/feed'], 7);
+    invalidated.retireBefore(['_N_T_/news'], 9);
+    invalidated.retireBefore(['_N_T_/feed'], 6);
+    const routes = '7:_N_T_%2Ffeed,9:_N_T_%2Fnews';
+    const { headers } = withInvalidatedTags(new Response('ok'), invalidated);
+    expect(headers.get(INVALIDATED_TAGS_HEADER)).toBe('posts');
+    expect(headers.get(INVALIDATED_REVISION_HEADER)).toBe('5');
+    expect(headers.get(PUBLISHED_ROUTES_HEADER)).toBe(routes);
+    invalidated.add(['legacy'], undefined);
+    const later = withInvalidatedTags(new Response('ok'), invalidated);
+    expect(later.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
+    expect(later.headers.get(PUBLISHED_ROUTES_HEADER)).toBe(routes);
+  });
+
+  it('takes publication headers only from the runtime', () => {
+    const headers = { [PUBLISHED_ROUTES_HEADER]: '10:posts' };
+    const invalidated = new InvalidatedTags();
+    const quiet = withInvalidatedTags(new Response('ok', { headers }), invalidated);
+    expect(quiet.headers.has(PUBLISHED_ROUTES_HEADER)).toBe(false);
+    invalidated.retireBefore(['_N_T_/feed'], 7);
+    const told = withInvalidatedTags(new Response('ok', { headers }), invalidated);
+    expect(told.headers.get(PUBLISHED_ROUTES_HEADER)).toBe('7:_N_T_%2Ffeed');
+    expect(told.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+    expect(told.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
   });
 
   it('names no revision once one of its invalidations came without one', () => {

@@ -1,5 +1,13 @@
 import { type DecodedGenerationPack, kvGenerationKey, tagKindOf } from '@stayingupwind/core/cache';
-import { invalidatedTagsMatcher } from '@stayingupwind/core/paas';
+import {
+  INVALIDATED_REVISION_HEADER,
+  INVALIDATED_TAGS_HEADER,
+  invalidatedTagsMatcher,
+  parsePublishedRoutes,
+  PUBLISHED_ROUTES_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
+} from '@stayingupwind/core/paas';
 
 import type { EdgeMemory } from '../memory/caches.ts';
 import type { ScopeInvalidations } from '../memory/invalidations.ts';
@@ -146,6 +154,48 @@ export function condemnedIn(
     transferInvalidations(memory, deploymentId, pack.header.scopeId);
     return condemnationOf(memory, pack);
   };
+}
+
+/** What a response says its request invalidated one way: the tags, and the revision beside them. */
+function invalidatedUnder(
+  response: Response,
+  tagsHeader: string,
+  revisionHeader: string,
+): { readonly value: string; readonly bound: string | null } | undefined {
+  const value = response.headers.get(tagsHeader);
+  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
+}
+
+/** Read a Function's receipts only on responses that carry them. */
+export function responseInvalidations(
+  response: Response,
+): ((memory: EdgeMemory, scopeId: string) => void) | undefined {
+  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
+  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
+  const published = response.headers.get(PUBLISHED_ROUTES_HEADER);
+  if (atOnce === undefined && windowed === undefined && published === null) {
+    return undefined;
+  }
+  return (memory, scopeId) => {
+    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
+    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
+    if (published !== null) takePublishedRoutes(memory, scopeId, published);
+  };
+}
+
+/**
+ * A manual GET publication retires earlier records, without advancing the tag revision
+ * sent to Functions. No other request needs to wait for tags on account of this write.
+ */
+export function takePublishedRoutes(memory: EdgeMemory, scopeId: string, value: string): void {
+  const atOnce = parsePublishedRoutes(value);
+  if (atOnce === undefined) {
+    memory.invalidations.take(scopeId, undefined, undefined);
+    forgetHeld(memory, scopeId, () => true);
+    return;
+  }
+  memory.invalidations.takeEach(scopeId, { atOnce, windowed: [] });
+  letGoOfInvalidated(memory, scopeId);
 }
 
 /**

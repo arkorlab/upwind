@@ -262,6 +262,13 @@ export const WINDOWED_TAGS_HEADER = 'x-arkor-windowed-tags';
  * edge can only let go of what it holds that carries them.
  */
 export const WINDOWED_REVISION_HEADER = 'x-arkor-windowed-revision';
+/**
+ * The tags of static GETs a Pages API published, each with the revision of its own new
+ * record. No invalidation was made. Treating this as a scope invalidation would hold
+ * unrelated requests for a pull of the tags (`catchUp`).
+ */
+export const PUBLISHED_ROUTES_HEADER = 'x-arkor-published-routes';
+
 /** In a header of tags a request invalidated, for more tags than the header carries: every tag. */
 const EVERY_TAG = '*';
 /** The longest header of tags a request invalidated that a response carries; past it, `EVERY_TAG`. */
@@ -429,6 +436,38 @@ export function invalidatedTagsValue(tags: Iterable<string>): string {
   }
   const value = escaped.join(',');
   return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
+}
+
+/** A revision per path tag, as a response can publish several GETs in succession. */
+export function publishedRoutesValue(routes: ReadonlyMap<string, number>): string {
+  const pairs: string[] = [];
+  for (const [tag, revision] of routes) {
+    const escaped = escapedTag(tag);
+    if (escaped === undefined) return EVERY_TAG;
+    pairs.push(`${String(revision)}:${escaped}`);
+  }
+  const value = pairs.join(',');
+  return value.length > INVALIDATED_TAGS_MAX_LENGTH ? EVERY_TAG : value;
+}
+
+/** No bounds for an oversized or unreadable list. The edge can still drop its local copies. */
+export function parsePublishedRoutes(
+  value: string,
+): { tag: string; revision: number }[] | undefined {
+  if (value === EVERY_TAG || value.length > INVALIDATED_TAGS_MAX_LENGTH) return undefined;
+  const bounds = [];
+  try {
+    for (const pair of value.split(',')) {
+      const split = pair.indexOf(':');
+      if (split < 1 || split === pair.length - 1) return undefined;
+      const revision = wholeNumber(pair.slice(0, split));
+      if (revision === undefined) return undefined;
+      bounds.push({ tag: decodeURIComponent(pair.slice(split + 1)), revision });
+    }
+    return bounds;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The tags a header `invalidatedTagsValue` wrote names; `undefined` for every tag. */
