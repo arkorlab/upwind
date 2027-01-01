@@ -16,7 +16,6 @@ const methods = new Set([
   'heartbeat',
   'invalidate',
   'readArtifact',
-  'readRecord',
   'setData',
   'startAttempt',
   'tagsDelta',
@@ -26,7 +25,7 @@ const methods = new Set([
 
 port.on('message', (call: CacheCall) => {
   const perform = async (): Promise<unknown> => {
-    if (call.method === 'ready') return;
+    if (call.method === 'ready') return authority.entries(call.args[0] as number);
     if (call.method === 'close') {
       state.closing = true;
       await Promise.all(pending);

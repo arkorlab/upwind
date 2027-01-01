@@ -1,4 +1,4 @@
-// eslint-disable-next-line no-restricted-imports, import-x/no-nodejs-modules -- Function-only: its runtime already requires native Node hashes for bounded key state.
+// eslint-disable-next-line no-restricted-imports, import-x/no-nodejs-modules -- Both the Function and native server have Node hashes. The authority uses core instead.
 import { createHash } from 'node:crypto';
 
 import {

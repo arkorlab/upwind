@@ -49,3 +49,11 @@ export function transaction<T>(database: DatabaseSync, body: () => T): T {
     throw error;
   }
 }
+
+/** A startup read of the covering index. A partial list cannot establish absence. */
+export function knownEntries(sql: SqlStorage, limit: number): string[] | undefined {
+  const rows = sql
+    .exec<{ entry_id: string }>('SELECT entry_id FROM entries ORDER BY entry_id LIMIT ?', limit + 1)
+    .toArray();
+  return rows.length > limit ? undefined : rows.map(({ entry_id: id }) => id);
+}

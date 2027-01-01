@@ -234,11 +234,17 @@ async function projectEntry(
   }
   const records = verifyingRecords(deps, projecting);
   if (data) {
-    const json = await dataRecordJson(records, entry, current, writing.carried);
+    const json = await dataRecordJson(
+      records,
+      entry,
+      current,
+      writing.carried?.route === undefined ? writing.carried : undefined,
+    );
     await writeKey(() => deps.kv.put(key, json));
     return undefined;
   }
-  const bytes = await generationRecordBytes(records, entry, current);
+  const carried = writing.carried?.route?.entryId === entry.entry_id ? writing.carried : undefined;
+  const bytes = await generationRecordBytes(records, entry, current, carried);
   await writeKey(() => deps.kv.put(key, bytes));
   return wanted?.wants(entry.entry_id, bytes.byteLength) === true ? bytes : undefined;
 }

@@ -124,65 +124,6 @@ export const observationInputSchema = z.object({
 });
 export type ObservationInput = z.infer<typeof observationInputSchema>;
 
-/** `POST /attempts` */
-export const startAttemptRequestSchema = z.object({
-  entry: entryDescriptorSchema,
-  allowQuery: z.array(z.string()).optional(),
-  reason: attemptReasonSchema,
-  producer: generationProducerSchema.optional(),
-  /** What the edge served when it asked: recorded as an observation, never as state. */
-  observation: observationInputSchema.optional(),
-  /**
-   * The generation the requester judged the entry by, `null` for none: where the entry's current
-   * generation is a later one that stands, the answer carries its delivery record (`record`).
-   */
-  replaces: z.string().min(1).nullable().optional(),
-});
-export type StartAttemptRequest = z.infer<typeof startAttemptRequestSchema>;
-
-export const currentGenerationSummarySchema = z.object({
-  generationId: z.string().min(1),
-  seq: z.number().int().positive(),
-  cacheTimestamp: z.number().int().nullable(),
-  policy: cachePolicySchema,
-  condemned: invalidationStateSchema.nullable(),
-  /**
-   * The status the generation answers with, and where it redirects (`location`, `null` for
-   * nowhere): whether a visitor may be answered with it. Absent from an authority that says not.
-   */
-  status: z.number().int().optional(),
-  location: z.string().nullable().optional(),
-});
-export type CurrentGenerationSummary = z.infer<typeof currentGenerationSummarySchema>;
-
-export const startAttemptResponseSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('leased'),
-    attemptId: z.string().min(1),
-    entryId: z.string().min(1),
-    fencingToken: z.number().int().positive(),
-    dependencyRevision: z.number().int().nonnegative(),
-    leaseExpiresAt: z.number().int(),
-    current: currentGenerationSummarySchema.nullable(),
-    /**
-     * The delivery record of the generation `current` names, base64, where the request named an
-     * earlier one it judged (`replaces`) and this one stands: what the Function answers with rather
-     * than a render of its own, where it holds nothing of it yet.
-     */
-    record: z.string().optional(),
-  }),
-  z.object({
-    kind: z.literal('busy'),
-    entryId: z.string().min(1),
-    attemptId: z.string().min(1),
-    leaseExpiresAt: z.number().int(),
-    current: currentGenerationSummarySchema.nullable(),
-    /** The record of the generation `current` names, as for a lease handed out. */
-    record: z.string().optional(),
-  }),
-]);
-export type StartAttemptResponse = z.infer<typeof startAttemptResponseSchema>;
-
 /** `POST /attempts/:attemptId/heartbeat` */
 export const heartbeatRequestSchema = z.object({ fencingToken: z.number().int().positive() });
 export const heartbeatResponseSchema = z.object({ leaseExpiresAt: z.number().int() });
@@ -399,6 +340,88 @@ export const commitResponseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stale-dependencies'), invalidationRevision: z.number().int() }),
 ]);
 export type CommitResponse = z.infer<typeof commitResponseSchema>;
+
+/** A bounded set of entry id suffixes can rule out a KV lookup, never establish a hit. */
+export const ENTRY_SUFFIX_LENGTH = 3;
+export const MAX_ENTRY_SUFFIXES = 256;
+
+/** One small, unbuilt route body may accompany a lease request. The scope supplies the fence. */
+export const MAX_FIRST_GET_BYTES = 4096;
+const BASE64_GROUP = 3;
+const BASE64_CHARS = 4;
+const firstGetSchema = z.object({
+  body: z.string().max(Math.ceil(MAX_FIRST_GET_BYTES / BASE64_GROUP) * BASE64_CHARS),
+  commit: commitRequestSchema.omit({ fencingToken: true }),
+});
+
+/** `POST /attempts` */
+export const startAttemptRequestSchema = z.object({
+  includeEntrySuffixes: z.literal(true).optional(),
+  entry: entryDescriptorSchema,
+  allowQuery: z.array(z.string()).optional(),
+  reason: attemptReasonSchema,
+  producer: generationProducerSchema.optional(),
+  /** What the edge served when it asked: recorded as an observation, never as state. */
+  observation: observationInputSchema.optional(),
+  /**
+   * The generation the requester judged the entry by, `null` for none: where the entry's current
+   * generation is a later one that stands, the answer carries its delivery record (`record`).
+   */
+  replaces: z.string().min(1).nullable().optional(),
+});
+export type StartAttemptRequest = z.infer<typeof startAttemptRequestSchema>;
+export const startWithBodySchema = startAttemptRequestSchema.extend({
+  firstGet: firstGetSchema.optional(),
+});
+export type StartWithBody = z.infer<typeof startWithBodySchema>;
+
+export const currentGenerationSummarySchema = z.object({
+  generationId: z.string().min(1),
+  seq: z.number().int().positive(),
+  cacheTimestamp: z.number().int().nullable(),
+  policy: cachePolicySchema,
+  condemned: invalidationStateSchema.nullable(),
+  /**
+   * The status the generation answers with, and where it redirects (`location`, `null` for
+   * nowhere): whether a visitor may be answered with it. Absent from an authority that says not.
+   */
+  status: z.number().int().optional(),
+  location: z.string().nullable().optional(),
+});
+export type CurrentGenerationSummary = z.infer<typeof currentGenerationSummarySchema>;
+
+const suffixSchema = z.string().length(ENTRY_SUFFIX_LENGTH);
+export const startAttemptResponseSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('leased'),
+    /** When present the attempt already ended. A normal lease still needs upload and commit. */
+    completed: commitResponseSchema.optional(),
+    /** Every entry in this scope at the grant, or omitted if it would not fit. */
+    entrySuffixes: z.array(suffixSchema).max(MAX_ENTRY_SUFFIXES).optional(),
+    attemptId: z.string().min(1),
+    entryId: z.string().min(1),
+    fencingToken: z.number().int().positive(),
+    dependencyRevision: z.number().int().nonnegative(),
+    leaseExpiresAt: z.number().int(),
+    current: currentGenerationSummarySchema.nullable(),
+    /**
+     * The delivery record of the generation `current` names, base64, where the request named an
+     * earlier one it judged (`replaces`) and this one stands: what the Function answers with rather
+     * than a render of its own, where it holds nothing of it yet.
+     */
+    record: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('busy'),
+    entryId: z.string().min(1),
+    attemptId: z.string().min(1),
+    leaseExpiresAt: z.number().int(),
+    current: currentGenerationSummarySchema.nullable(),
+    /** The record of the generation `current` names, as for a lease handed out. */
+    record: z.string().optional(),
+  }),
+]);
+export type StartAttemptResponse = z.infer<typeof startAttemptResponseSchema>;
 
 /** `POST /attempts/:attemptId/fail`: the attempt ended without a generation. */
 export const failRequestSchema = z.object({

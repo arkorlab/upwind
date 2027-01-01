@@ -38,6 +38,8 @@ export type DataReach = 'data-center';
  * lasts and what happens to an expired one; the runtime only reports what it did with its own.
  */
 export interface CacheHost {
+  /** The host can admit a small GET's bytes with its request for the first lease. */
+  readonly maxFirstGetBytes?: number;
   /**
    * Take the lease on an entry and start an attempt at a new generation, or say that another
    * holder has it. `busy` is not a failure: the other holder is publishing the same thing.
@@ -80,6 +82,12 @@ export interface CacheHost {
    * up on is called off through `signal`.
    */
   readRecord(entryId: string, signal?: AbortSignal): Promise<Uint8Array | undefined>;
+
+  /** The same id as deriveEntry. A host with local hashing can avoid the digest queue. */
+  readonly entryIdFor?: (scopeId: string, descriptor: EntryDescriptor) => string;
+
+  /** The authority recently saw no such entry. As with any held KV miss, check nearby too. */
+  absentFromScope?(entryId: string, holdMs: number): boolean;
 
   /**
    * The delivery record of a generation of the entry later than the one at `than` (its `seq`; 0
@@ -197,6 +205,13 @@ export interface ServedObservation {
 }
 
 export interface AttemptRequest {
+  /** Only when rendering preceded the lease. A host can still return a normal lease. */
+  readonly firstGet?:
+    | {
+        readonly body: Uint8Array;
+        readonly commit: Omit<CommitRequest, 'fencingToken'>;
+      }
+    | undefined;
   readonly entry: EntryDescriptor;
   readonly reason: AttemptReason;
   readonly observation?: ServedObservation | undefined;
@@ -232,6 +247,8 @@ export interface CurrentSummary {
 export type AttemptOutcome =
   | {
       readonly kind: 'leased';
+      /** The result for firstGet when the host could also commit it. The lease is spent. */
+      readonly completed?: CommitOutcome;
       readonly attemptId: string;
       readonly entryId: string;
       /** Says which lease a later call belongs to; the host refuses one from an older lease. */

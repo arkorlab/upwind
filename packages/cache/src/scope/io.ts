@@ -63,6 +63,8 @@ export interface BlobStore {
  * place of a read of the store they were stored in.
  */
 export interface CarriedValue {
+  /** For the new route artifact only. Other projections still read and verify their own objects. */
+  readonly route?: { readonly entryId: string; readonly storageRef: string };
   readonly sha256: string;
   readonly bytes: Uint8Array;
 }

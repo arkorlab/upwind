@@ -70,7 +70,7 @@ import { CacheFiles } from './files.ts';
 import { maintainNativeCache } from './maintenance.ts';
 import type { NativeCacheWorkerOptions } from './protocol.ts';
 import { seedNativeCache } from './seed.ts';
-import { sqlStorage, transaction } from './sql.ts';
+import { knownEntries, sqlStorage, transaction } from './sql.ts';
 import { unixMilliseconds } from './timestamp.ts';
 
 const RETRY_MS = 1000;
@@ -293,6 +293,11 @@ export class NativeAuthority implements CacheHost {
 
   #seed(): Promise<void> {
     return seedNativeCache(this.#options, this.#files, this.#pipeline, () => this.#settle().done);
+  }
+
+  /** Before serving, include every entry or decline the shortcut for large directories. */
+  entries(limit: number): string[] | undefined {
+    return this.#tables ? knownEntries(this.#sql, limit) : [];
   }
 
   async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {

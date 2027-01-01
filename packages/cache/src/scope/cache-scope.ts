@@ -9,12 +9,9 @@ import {
   applyFail,
   applyHeartbeat,
   applyRecordArtifact,
-  findAttempt,
-  planStartAttempt,
   type UploadedArtifact,
 } from './attempts.ts';
 import * as recordAnswers from './commit-record.ts';
-import { type CommitOutcome, planCommit } from './commit.ts';
 import { adoptDataUpload, carriedValueOf } from './data-adopt.ts';
 import type { DataSetInput, DataSetOutcome } from './data.ts';
 import * as history from './history.ts';
@@ -22,7 +19,6 @@ import { type InvalidateResult, planInvalidate } from './invalidations.ts';
 import { type BlobStore, blobStore, checkFault, kvSink, type TestFaults } from './io.ts';
 import {
   MutationPipeline,
-  LEASE_SWEEP_GRACE_MS,
   RETENTION_INTERVAL_MS,
   type OwnRun,
   type MutationPlan,
@@ -39,6 +35,7 @@ import {
   resolveEntry,
 } from './reads.ts';
 import type { RecordCopyOwner, RecordCopyPurger } from './record-copy-purges.ts';
+import { type FirstGet, Regeneration } from './regeneration.ts';
 import { isRepairPending, type RepairPending } from './repair-jobs.ts';
 import { RepairRunner } from './repair-runner.ts';
 import {
@@ -62,17 +59,10 @@ import {
   type SettleOutcome,
   type SettleRun,
 } from './settle.ts';
-import {
-  isRefusal,
-  readRevision,
-  readScope,
-  type Refusal,
-  refuse,
-  requireActiveScope,
-} from './state.ts';
+import { isRefusal, readRevision, readScope, type Refusal, refuse } from './state.ts';
 import { tagsDelta } from './tags.ts';
 import { Timing } from './timing.ts';
-import type { Apply, TxInput } from './tx.ts';
+import type { TxInput } from './tx.ts';
 
 /**
  * One deployment's cache authority: the only writer of its entries, generations, tags,
@@ -315,6 +305,17 @@ export class CacheScope extends DurableObject<CacheBindings> {
     await this.#alarm.arm(at);
   }
 
+  #regeneration(): Regeneration {
+    return new Regeneration({
+      pipeline: this.#pipeline,
+      bucket: this.env.ARTIFACTS,
+      empty: NOT_SEEDED,
+      arm: (at) => this.#armOrLog(at),
+      deps: () => this.#deps(),
+      faults: () => this.#faults,
+    });
+  }
+
   #blobs(): BlobStore {
     return blobStore(this.env.ARTIFACTS, () => this.#faults, {
       repairOwner: this.ctx.id.toString(),
@@ -431,18 +432,12 @@ export class CacheScope extends DurableObject<CacheBindings> {
 
   // ---- regeneration ----------------------------------------------------------------------------
 
-  /** Take an entry's lease, answered with the record of a later generation (`withCurrentRecord`). */
-  async startAttempt(
+  startAttempt(
     request: Contract.StartAttemptRequest,
     now: number,
-  ): ReturnType<typeof recordAnswers.withCurrentRecord> {
-    const result = await this.#mutate(now, (tx) => planStartAttempt(tx, request), AT_ONCE, {
-      leaseClock: true,
-    });
-    if (result.kind === 'leased') {
-      await this.#armOrLog(result.leaseExpiresAt + LEASE_SWEEP_GRACE_MS);
-    }
-    return recordAnswers.withCurrentRecord(result, request.replaces, this.#deps());
+    first?: FirstGet,
+  ): ReturnType<Regeneration['start']> {
+    return this.#regeneration().start(request, now, first);
   }
 
   heartbeat(
@@ -466,31 +461,12 @@ export class CacheScope extends DurableObject<CacheBindings> {
     });
   }
 
-  /** Publish an attempt's generation, answered with the record its run wrote (`answerCommit`). */
   commit(
     attemptId: string,
     request: Contract.CommitRequest,
     now: number,
-  ): Promise<CommitOutcome | Refusal> {
-    // A retired scope's commit is refused before its planning asks storage anything.
-    const plan = async (tx: TxInput): Promise<Apply<CommitOutcome | Refusal | RepairPending>> => {
-      const scope = requireActiveScope(tx.sql);
-      return isRefusal(scope)
-        ? () => scope
-        : planCommit(
-            Object.assign(tx, { prepareRepair: () => this.#pipeline.prepare() }),
-            attemptId,
-            request,
-            this.#blobs(),
-          );
-    };
-    const entryOf = (): string | undefined => findAttempt(this.#sql, attemptId)?.entry_id;
-    const wanted = recordAnswers.wantedRecords(entryOf);
-    const committed = this.#mutate<CommitOutcome | Refusal>(now, plan, REFUSED, {
-      wanted,
-      leaseClock: true,
-    });
-    return recordAnswers.answerCommit(committed, wanted, entryOf, this.#deps());
+  ): ReturnType<Regeneration['commit']> {
+    return this.#regeneration().commit(attemptId, request, now);
   }
 
   fail(

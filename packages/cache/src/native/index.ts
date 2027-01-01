@@ -1,6 +1,7 @@
 import { URL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
+import { kvGenerationKey } from '@stayingupwind/core/cache';
 import type {
   ArtifactUpload,
   AttemptOutcome,
@@ -21,6 +22,8 @@ import type {
   UploadedArtifact,
 } from '@stayingupwind/runtime/cache-host';
 
+import { requestedEntryId } from '../function/entry-identity.ts';
+import { readObject } from './object.ts';
 import type { CacheAnswer, CacheCall, NativeCacheOptions } from './protocol.ts';
 
 export type { NativeCacheOptions, NativeCacheSeed } from './protocol.ts';
@@ -30,9 +33,14 @@ export interface NativeCache {
   close(): Promise<void>;
 }
 
+const MAX_KNOWN_ENTRIES = 4096;
+
 /** SQLite and cache bookkeeping run in this worker, never on the server's event loop. */
 class NativeHost implements CacheHost {
   readonly #worker: Worker;
+  readonly #directory: string;
+  readonly #scopeId: string;
+  readonly #reading = new Set<Promise<Uint8Array | undefined>>();
   readonly #pending = new Map<
     number,
     {
@@ -40,12 +48,17 @@ class NativeHost implements CacheHost {
       readonly reject: (error: Error) => void;
     }
   >();
+  #known: Set<string> | undefined;
   #nextId = 0;
   #closing: Promise<void> | undefined;
   #failed: Error | undefined;
 
+  readonly entryIdFor = requestedEntryId;
+
   constructor(options: NativeCacheOptions) {
     const { workerUrl, ...workerData } = options;
+    this.#directory = options.directory;
+    this.#scopeId = options.scopeId;
     this.#worker = new Worker(
       workerUrl === undefined ? new URL('worker.ts', import.meta.url) : new URL(workerUrl.href),
       {
@@ -104,6 +117,7 @@ class NativeHost implements CacheHost {
 
   async #closeWorker(): Promise<void> {
     try {
+      await Promise.allSettled(this.#reading);
       await this.#call<undefined>('close', [], true);
     } finally {
       // A failed flush must still release the worker and its exclusive database ownership.
@@ -111,8 +125,19 @@ class NativeHost implements CacheHost {
     }
   }
 
-  ready(): Promise<void> {
-    return this.#call('ready', []);
+  async ready(): Promise<void> {
+    const ids = await this.#call<string[] | undefined>('ready', [MAX_KNOWN_ENTRIES]);
+    if (ids !== undefined) this.#known = new Set(ids);
+  }
+
+  // The directory has one owner. Only a lease from this worker can introduce
+  // a route after startup. Keep every grant, including failed publications.
+  absentFromScope(entryId: string): boolean {
+    return (
+      this.#closing === undefined &&
+      this.#failed === undefined &&
+      this.#known?.has(entryId) === false
+    );
   }
 
   close(): Promise<void> {
@@ -120,8 +145,13 @@ class NativeHost implements CacheHost {
     return this.#closing;
   }
 
-  startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
-    return this.#call('startAttempt', [request]);
+  async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
+    const answer = await this.#call<AttemptOutcome>('startAttempt', [request]);
+    if (this.#known !== undefined && answer.kind === 'leased') {
+      this.#known.add(answer.entryId);
+      if (this.#known.size > MAX_KNOWN_ENTRIES) this.#known = undefined;
+    }
+    return answer;
   }
 
   uploadArtifact(upload: ArtifactUpload): Promise<UploadedArtifact> {
@@ -146,9 +176,23 @@ class NativeHost implements CacheHost {
 
   async readRecord(entryId: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
     signal?.throwIfAborted();
-    const answer = await this.#call<Uint8Array | undefined>('readRecord', [entryId]);
-    signal?.throwIfAborted();
-    return answer;
+    // File lookup cannot queue behind synchronous SQLite writes for unrelated entries.
+    if (this.#failed !== undefined) throw this.#failed;
+    if (this.#closing !== undefined) throw new Error('native cache is closing');
+    const reading = readObject(
+      this.#directory,
+      'kv',
+      kvGenerationKey(this.#scopeId, entryId),
+      signal,
+    );
+    this.#reading.add(reading);
+    try {
+      const answer = await reading;
+      signal?.throwIfAborted();
+      return answer;
+    } finally {
+      this.#reading.delete(reading);
+    }
   }
 
   readArtifact(artifactId: string): Promise<Uint8Array | undefined> {

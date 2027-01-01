@@ -15,15 +15,19 @@ import {
   FENCING_TOKEN_HEADER,
   heartbeatRequestSchema,
   MAX_ARTIFACT_BATCH_BYTES,
+  MAX_FIRST_GET_BYTES,
+  type StartWithBody,
   MAX_BATCHED_ARTIFACT_BYTES,
   MAX_BATCHED_ARTIFACTS,
-  startAttemptRequestSchema,
+  startWithBodySchema,
   uploadArtifactsRequestSchema,
 } from '@stayingupwind/host/cache';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
 import type { RecordedArtifact, UploadedArtifact } from '../../scope/attempts.ts';
+import type { CommitOutcome } from '../../scope/commit.ts';
+import type { FirstGet } from '../../scope/regeneration.ts';
 import { repairUploadMatches, repairUploadMetadata } from '../../scope/repair-upload.ts';
 import { isRefusal, type Refusal } from '../../scope/state.ts';
 import { answerScope, type GatewayContext, type GatewayEnv, meterWrite } from '../auth.ts';
@@ -35,6 +39,7 @@ import { fail, ok } from '../respond.ts';
  * each output's bytes, then commit them as one generation — or say it failed.
  */
 
+const MISMATCH = 'the bytes do not hash to the name they were uploaded under';
 const sha256Param = z.string().regex(/^[0-9a-f]{64}$/u);
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
 const KIB = 1024;
@@ -220,11 +225,7 @@ async function storeArtifact(
   }
   const sha256 = await sha256Hex(bytes);
   if (sha256 !== claimed) {
-    return fail(
-      c,
-      'artifact_mismatch',
-      'the bytes do not hash to the name they were uploaded under',
-    );
+    return fail(c, 'artifact_mismatch', MISMATCH);
   }
   const storageRef = r2BlobKey(c.get('scopeId'), sha256);
   const recorded = await c.get('scope').recordArtifact(
@@ -347,11 +348,7 @@ async function uploadArtifacts(c: GatewayContext): Promise<Response> {
     }
     const sha256 = await sha256Hex(bytes);
     if (sha256 !== artifact.sha256) {
-      return fail(
-        c,
-        'artifact_mismatch',
-        'the bytes do not hash to the name they were uploaded under',
-      );
+      return fail(c, 'artifact_mismatch', MISMATCH);
     }
     const upload: UploadedArtifact = {
       sha256,
@@ -413,20 +410,70 @@ async function uploadArtifacts(c: GatewayContext): Promise<Response> {
   });
 }
 
+// Validate the small body exactly as a separate upload would be validated,
+// before a lease or an upload reservation can be taken.
+async function firstGetFor(
+  c: GatewayContext,
+  request: StartWithBody,
+): Promise<FirstGet | Response | undefined> {
+  const first = request.firstGet;
+  if (first === undefined) return undefined;
+  const { commit } = first;
+  const { outputs, producer } = commit.generation;
+  const output = outputs[0];
+  const artifact = output?.artifacts[0];
+  const bytes = decodedBase64(first.body);
+  if (
+    bytes === undefined ||
+    request.reason !== 'miss' ||
+    request.replaces !== null ||
+    request.entry.kind !== 'app-route' ||
+    producer?.kind !== 'attempt' ||
+    producer.reason !== 'miss' ||
+    outputs.length !== 1 ||
+    output?.artifacts.length !== 1 ||
+    artifact?.role !== 'route-body' ||
+    artifact.encoding !== 'identity' ||
+    bytes.byteLength > MAX_FIRST_GET_BYTES ||
+    bytes.byteLength > c.get('vars').MAX_ARTIFACT_BYTES ||
+    artifact.byteLength !== bytes.byteLength
+  )
+    return fail(c, 'invalid_request', 'expected a single small GET body for a first attempt');
+  const sha256 = await sha256Hex(bytes);
+  if (artifact.sha256 !== sha256) return fail(c, 'artifact_mismatch', MISMATCH);
+  return {
+    bytes,
+    commit,
+    upload: { ...artifact, storageRef: r2BlobKey(c.get('scopeId'), sha256) },
+  };
+}
+
+/** Meter the actual commit once, whether it accompanied a lease or was asked for separately. */
+function commitResponse(c: GatewayContext, outcome: CommitOutcome) {
+  const { metered, recordBytes, ...response } = outcome;
+  if (metered !== undefined) meterWrite(c, metered);
+  return recordBytes === undefined ? response : { ...response, record: toBase64(recordBytes) };
+}
+
 export const attemptRoutes = new Hono<GatewayEnv>()
   // Not `zValidator`: it parses whatever arrives before anything has measured it.
   .post('/attempts', async (c) => {
-    const request = await readRequest(c, startAttemptRequestSchema, ENTRY_BODY_BYTES);
-    if (request instanceof Response) {
-      return request;
-    }
-    const outcome = await c.get('scope').startAttempt(request, c.get('now'));
+    const posted = await readRequest(c, startWithBodySchema, ENTRY_BODY_BYTES);
+    if (posted instanceof Response) return posted;
+    const first = await firstGetFor(c, posted);
+    if (first instanceof Response) return first;
+    // Only the decoded bytes cross the Durable Object boundary.
+    delete posted.firstGet;
+    const request = posted;
+    const outcome = await c.get('scope').startAttempt(request, c.get('now'), first);
     if (isRefusal(outcome)) {
       return answerScope(c, outcome);
     }
     // The record of a later generation than the one the request judged, where the scope handed it
     // back: the Worker answers from it where KV is behind it.
-    const { recordBytes, ...response } = outcome;
+    const { recordBytes, committed, ...response } = outcome;
+    if (committed !== undefined)
+      return answerScope(c, { ...response, completed: commitResponse(c, committed) });
     return answerScope(
       c,
       recordBytes === undefined ? response : { ...response, record: toBase64(recordBytes) },
@@ -453,17 +500,7 @@ export const attemptRoutes = new Hono<GatewayEnv>()
     if (isRefusal(outcome)) {
       return answerScope(c, outcome);
     }
-    // What the publish wrote is metered here and kept here: the Worker is told what it is told.
-    const { metered, recordBytes, ...response } = outcome;
-    if (metered !== undefined) {
-      meterWrite(c, metered);
-    }
-    // The record the commit's settle wrote, where the scope handed it back: the Function keeps it
-    // nearer than KV's cache, which goes on answering with the generation it replaced.
-    return answerScope(
-      c,
-      recordBytes === undefined ? response : { ...response, record: toBase64(recordBytes) },
-    );
+    return answerScope(c, commitResponse(c, outcome));
   })
   .post('/attempts/:attemptId/fail', async (c) => {
     const request = await readRequest(c, failRequestSchema, ENTRY_BODY_BYTES);
