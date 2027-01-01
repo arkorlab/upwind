@@ -10,7 +10,7 @@ const SERVER_ERROR = 500;
 
 type Start = (first: CompletedRender) => Promise<RegenerationOutcome>;
 
-async function publishFirst(start: Start, first: CompletedRender): Promise<PublishOutcome> {
+async function leaseFirst(start: Start, first: CompletedRender): Promise<RegenerationOutcome> {
   try {
     // A call begun while constructing the response still competes with its first bytes in
     // workerd. Give the runtime a turn to send them. An empty answer ends with its headers,
@@ -20,7 +20,15 @@ async function publishFirst(start: Start, first: CompletedRender): Promise<Publi
         setTimeout(resolve, 0);
       });
     }
-    const outcome = await start(first);
+    return await start(first);
+  } catch (error) {
+    return { kind: 'failed', render: undefined, error: String(error) };
+  }
+}
+
+async function publishFirst(leasing: Promise<RegenerationOutcome>): Promise<PublishOutcome> {
+  try {
+    const outcome = await leasing;
     if (outcome.kind === 'accepted') return await outcome.published;
     if (outcome.kind === 'refused' || outcome.kind === 'failed') return outcome;
     return { kind: 'refused', reason: outcome.kind };
@@ -85,7 +93,8 @@ export async function firstRoute(
     began,
     at: nowMs(),
   };
-  const completion = publishFirst(start, first);
+  const leasing = leaseFirst(start, first);
+  const completion = publishFirst(leasing);
   // Two requests can both finish rendering before either has a lease. An empty response may
   // already have ended before the tag pull comes back. Keep its status and headers available
   // then too. Only a current view can let either answer another miss (answeringAtOnce).
@@ -96,6 +105,7 @@ export async function firstRoute(
       ? answeringUntilSettled(input, undefined, first, {
           key: entryId,
           renderedBeforePull: true,
+          ...(first.render.html.byteLength === 0 && { leasing }),
           published: completion,
         })
       : completion;

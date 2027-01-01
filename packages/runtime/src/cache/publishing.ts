@@ -250,6 +250,14 @@ function leaseStands({ holderUntil }: TurnedAway): boolean {
   return holderUntil !== undefined && nowMs() < holderUntil;
 }
 
+/** A second request can learn the holder before the first has its answer. Wait for the
+ * decision alongside this request's pull, with the same deadline. Never wait for the commit.
+ */
+async function checkedHolder(held: Publishing, pull: Promise<boolean>): Promise<boolean> {
+  if (held.leasing !== undefined) await held.leasing;
+  return pull;
+}
+
 /**
  * A regeneration the host turned away for a lease of the entry, with the render this isolate is
  * publishing of it: only where the host names the attempt that holds the lease, and it is the
@@ -302,19 +310,23 @@ export async function answeringWhileBusy(
   // Not waited for where the view already says the render missed something: a pull only adds to it.
   if (
     entryId === undefined ||
-    held?.attemptId === undefined ||
-    holder !== held.attemptId ||
+    held === undefined ||
+    holder === undefined ||
+    (held.leasing === undefined && holder !== held.attemptId) ||
     !unmovedSince(runtime, held)
   ) {
     return { kind: 'busy' };
   }
-  if (!(await settledWithin(pull(), false))) {
+  if (!(await settledWithin(checkedHolder(held, pull()), false))) {
     return { kind: 'busy' };
   }
-  // Looked up again: a publish that has settled meanwhile is one the host's answer now speaks for,
-  // and one set since is not the one the host named.
-  const publishing = runtime.publishing.get(entryId);
-  return publishing === held && leaseStands(turnedAway) && unmovedSince(runtime, publishing)
+  // The first GET switches from a provisional to a leased render with the very same HeldTags.
+  // A different render, a lost lease or a mark learned in the meantime rules it out.
+  const publishing = publishingFor(runtime, reason, entryId);
+  return publishing?.held === held.held &&
+    publishing.attemptId === holder &&
+    leaseStands(turnedAway) &&
+    unmovedSince(runtime, publishing)
     ? { kind: 'busy', publishing: publishing.render, published: publishing.published }
     : { kind: 'busy' };
 }
@@ -485,10 +497,12 @@ export async function answeringUntilSettled(
   {
     key: entryId,
     renderedBeforePull,
+    leasing,
     published,
   }: {
     readonly key: string;
     readonly renderedBeforePull: boolean;
+    readonly leasing?: Promise<unknown>;
     readonly published: Promise<PublishOutcome>;
   },
 ): Promise<PublishOutcome> {
@@ -504,6 +518,7 @@ export async function answeringUntilSettled(
     observedAt,
     ...(target.descriptor.kind === 'app-route' && { freshUntil: freshUntil(render, at) }),
     ...(renderedBeforePull && { needsCurrentPull: true }),
+    ...(leasing !== undefined && { leasing }),
     published,
   };
   if (refusedTags(own.tags) !== undefined) {

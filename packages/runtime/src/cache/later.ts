@@ -1,6 +1,6 @@
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
-import { carriedGeneration, type CurrentGeneration } from './current.ts';
+import { carriedGeneration, type CurrentGeneration, freshHeldGeneration } from './current.ts';
 import type { AttemptOutcome, AttemptReason, CurrentSummary } from './host.ts';
 import { supersededBy } from './lease.ts';
 import { answeringWhileBusy, settledWithin } from './publishing.ts';
@@ -130,7 +130,17 @@ export async function turnedAway(
     },
     asked.pull,
   );
-  return servableRender(busy.publishing)
-    ? busy
-    : { ...busy, current: await laterCarried(runtime, asked, target, lease) };
+  if (servableRender(busy.publishing)) return busy;
+  // The lease holder may have published locally while its identity or tags were being checked.
+  // A busy reply with no current generation predates that publication.
+  if (
+    target.reason === 'miss' &&
+    target.replaces === null &&
+    !lease.current &&
+    asked.entryId !== undefined
+  ) {
+    const current = freshHeldGeneration(runtime, asked.entryId);
+    if (current !== undefined) return { ...busy, current };
+  }
+  return { ...busy, current: await laterCarried(runtime, asked, target, lease) };
 }

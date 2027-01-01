@@ -249,6 +249,78 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['publishing', 'published', 'another holder', 'invalidated'])(
+    'checks the pending lease and tags of an empty GET when a second lease is busy (%s)',
+    async (state) => {
+      const { requestRoute, cache, pending } = deployment();
+      const lease = Promise.withResolvers<true>();
+      const tags = Promise.withResolvers<true>();
+      const commit = Promise.withResolvers<true>();
+      const start = cache.host.startAttempt.bind(cache.host);
+      const publish = cache.host.commit.bind(cache.host);
+      const starting = vi
+        .spyOn(cache.host, 'startAttempt')
+        .mockImplementationOnce(async (input) => {
+          const answer = await start(input);
+          await lease.promise;
+          return answer;
+        })
+        .mockResolvedValueOnce({
+          kind: 'busy',
+          attemptId: state === 'another holder' ? 'attempt-2' : 'attempt-1',
+          leaseExpiresAt: NOW + 60_000,
+        });
+      vi.spyOn(cache.host, 'tagsDelta').mockImplementation(async () => {
+        await tags.promise;
+        return { revision: 0, floor: 0, truncated: false, tags: [] };
+      });
+      const committing = vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
+        await commit.promise;
+        return publish(...args);
+      });
+      let rendered = 0;
+      vi.mocked(invokeNodeHandler).mockImplementation(() => {
+        rendered += 1;
+        const headers = { 'cache-control': 's-maxage=3600', 'x-render': String(rendered) };
+        return Promise.resolve(new Response(null, { status: 204, headers }));
+      });
+      const pathname = '/daily/empty';
+      const visit = async () => {
+        const response = await requestRoute(DAILY, pathname);
+        await response.text();
+        return response.headers.get('x-render');
+      };
+      const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+      assert.isDefined(key);
+      try {
+        await expect(visit()).resolves.toBe('1');
+        const second = visit();
+        await vi.waitFor(() => {
+          expect(starting).toHaveBeenCalledTimes(2);
+        });
+        lease.resolve(true);
+        await vi.waitFor(() => {
+          expect(committing).toHaveBeenCalledTimes(1);
+        });
+        if (state === 'published') {
+          commit.resolve(true);
+          await vi.waitUntil(() => cache.recordMemo.get(key)?.header.seq === 1);
+        } else if (state === 'invalidated') {
+          cache.tags.applyLocal(['_N_T_/daily/empty'], { staleAt: NOW, hardExpireAt: NOW });
+        }
+        tags.resolve(true);
+        const same = state === 'publishing' || state === 'published';
+        await expect(second).resolves.toBe(same ? '1' : '2');
+        expect(rendered).toBe(same ? 1 : 2);
+      } finally {
+        lease.resolve(true);
+        tags.resolve(true);
+        commit.resolve(true);
+        await Promise.all(pending);
+      }
+    },
+  );
+
   it('uses the visitor’s request for a private route and remembers only that it is private', async () => {
     const { requestRoute, authority, pending } = deployment();
     const expiry = 'theme=forest; Path=/; Expires=Wed, 01 Jan 2031 00:00:00 GMT';
