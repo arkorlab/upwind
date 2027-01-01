@@ -218,7 +218,13 @@ function reusableRouteBody(
 ): boolean {
   if ((built?.routeType ?? 'route') !== 'route' || isWebSocketUpgrade(input.request)) return false;
   if (built?.body === undefined) {
-    return input.cache !== undefined && shellsOf(store, resolved.route) !== undefined;
+    // An unbuilt member can have a distinct HEAD export. Never turn it into a synthetic
+    // GET or answer it from one the fallback has already published.
+    return (
+      input.request.method === 'GET' &&
+      input.cache !== undefined &&
+      shellsOf(store, resolved.route) !== undefined
+    );
   }
   return (
     !bypassesPrerender(store, input.request, built, resolved.url) &&

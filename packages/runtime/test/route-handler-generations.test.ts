@@ -111,8 +111,8 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
       ),
     );
   });
-  function requestRoute(route: string, pathname: string, now = NOW, headers: HeadersInit = {}) {
-    const request = new Request(`https://app.test${pathname}`, { headers });
+  function requestRoute(route: string, pathname: string, now = NOW, init: RequestInit = {}) {
+    const request = new Request(`https://app.test${pathname}`, init);
     const context = requestContextFor({
       request,
       tables: { ...tables, waitUntil },
@@ -131,7 +131,7 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     });
   }
   async function read(route: string, pathname: string, now = NOW, headers: HeadersInit = {}) {
-    const answer = await requestRoute(route, pathname, now, headers);
+    const answer = await requestRoute(route, pathname, now, { headers });
     const body: unknown = await answer.json();
     await Promise.all(pending);
     return body;
@@ -342,6 +342,24 @@ describe('static GET Route Handler generations', () => {
     expect(authority.commits).toHaveLength(0);
     expect(authority.failures).toMatchObject([{ outcome: 'skipped' }]);
   });
+
+  it.each(['/daily/cold', '/daily/published'])(
+    'leaves HEAD for the unlisted member %s to its own handler',
+    async (path) => {
+      const { read, requestRoute, authority } = deployment();
+      await read(DAILY, '/daily/published');
+      const calls = authority.calls.length;
+      const invoked = vi.mocked(invokeNodeHandler);
+      invoked.mockResolvedValueOnce(
+        new Response(null, { status: 204, headers: { 'x-method': 'HEAD' } }),
+      );
+      const answer = await requestRoute(DAILY, path, NOW + 10, { method: 'HEAD' });
+      expect(invoked.mock.lastCall?.[0].request.method).toBe('HEAD');
+      expect(answer.status).toBe(204);
+      expect(answer.headers.get('x-method')).toBe('HEAD');
+      expect(authority.calls).toHaveLength(calls);
+    },
+  );
 
   it('renders bypassed and dynamic requests without consulting the cache', async () => {
     const { read, authority } = deployment();
