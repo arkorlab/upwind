@@ -187,7 +187,7 @@ export function answeringAtOnce(
   const now = nowMs();
   if (
     now - publishing.observedAt >= runtime.holdMs ||
-    (publishing.renderedBeforePull === true && !runtime.tags.syncedWithinHold(now))
+    (publishing.needsCurrentPull === true && !runtime.tags.syncedWithinHold(now))
   ) {
     return undefined;
   }
@@ -447,7 +447,10 @@ export function keepWrittenGet(runtime: CacheRuntime, lease: Leased): void {
   if (own?.attemptId !== lease.attemptId || own.freshUntil === undefined || runtime.letGo.has(own))
     return;
   const ttl = Math.min(own.observedAt + runtime.holdMs, own.freshUntil) - nowMs();
-  if (ttl > 0) runtime.publishing.set(entryId, { ...own, attemptId: undefined }, ttl);
+  // The authority has checked this generation's tags more recently than the pull that
+  // allowed it to answer while publishing. Keep the original hold and local mark checks.
+  if (ttl > 0)
+    runtime.publishing.set(entryId, { ...own, attemptId: undefined, needsCurrentPull: false }, ttl);
 }
 
 /** The hold starts before rendering, but the response lifetime starts when the render completes. */
@@ -500,7 +503,7 @@ export async function answeringUntilSettled(
     held,
     observedAt,
     ...(target.descriptor.kind === 'app-route' && { freshUntil: freshUntil(render, at) }),
-    ...(renderedBeforePull && { renderedBeforePull }),
+    ...(renderedBeforePull && { needsCurrentPull: true }),
     published,
   };
   if (refusedTags(own.tags) !== undefined) {

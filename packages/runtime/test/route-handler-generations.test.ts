@@ -451,6 +451,23 @@ describe('static GET Route Handler generations', () => {
     },
   );
 
+  it('uses a confirmed large GET for its own hold when the preceding tag pull ages out', async () => {
+    const { cache, read } = deployment(fakeAuthority(SCOPE, { handsBackRecords: 'revision' }));
+    await cache.tags.sync(cache.host, NOW - cache.holdMs + 500);
+    const pathname = '/daily/large';
+    const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+    await read(DAILY, pathname);
+    await withClock(NOW + 1000, () => {
+      expect(cache.tags.syncedWithinHold(nowMs())).toBe(false);
+      expect(answeringAtOnce(cache, 'miss', key)).toBeDefined();
+      return Promise.resolve();
+    });
+    await withClock(NOW + cache.holdMs, () => {
+      expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
+      return Promise.resolve();
+    });
+  });
+
   it('stops sharing a large GET at revalidation or an earlier invalidation', async () => {
     const { read, cache } = deployment(fakeAuthority(SCOPE, { handsBackRecords: 'revision' }));
     const pathname = '/daily/short';

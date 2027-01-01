@@ -98,8 +98,8 @@ export interface Publishing {
   readonly observedAt: number;
   /** A completed GET may need revalidation before the isolate's hold ends. */
   readonly freshUntil?: number;
-  /** A first GET may be publishing before any pull has established the view. */
-  readonly renderedBeforePull?: true;
+  /** A first GET needs a current pull until the authority confirms its generation. */
+  readonly needsCurrentPull?: boolean;
   /**
    * The publish itself, settled once the host has answered its commit: what a request answered from
    * the render waits for where the entry had no generation (`holdFirstPublish`), as the request the
