@@ -375,9 +375,9 @@ export function conflictingParameters(
   pathname: string,
   query: Readonly<Record<string, unknown>>,
 ): RenderParameters | undefined {
-  if (!route.includes('[') || !hasParameterCollision(query)) return undefined;
-  const { buildId, config } = store.manifest;
   const template = store.prerendersByPathname.get(route)?.route ?? route;
+  if (!template.includes('[') || !hasParameterCollision(query)) return undefined;
+  const { buildId, config } = store.manifest;
   const entry = store.manifest.entrypoints.find((item) => item.pathname === template);
   // Pages API requests keep the matched key out of req.url even when its values differ.
   if (entry === undefined || entry.runtime === 'edge') return undefined;

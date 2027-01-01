@@ -67,6 +67,7 @@ export function hasParameterCollision(query: Readonly<Record<string, unknown>>):
     if (
       key.startsWith('nxtP') &&
       key.length > 'nxtP'.length &&
+      Object.hasOwn(query, key) &&
       Object.hasOwn(query, key.slice('nxtP'.length))
     ) {
       return true;

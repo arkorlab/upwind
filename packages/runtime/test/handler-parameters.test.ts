@@ -2,7 +2,7 @@ import { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import { Socket } from 'node:net';
 
-import type { Entrypoint, Route } from '@stayingupwind/core/bundle';
+import type { Entrypoint, Prerender, Route } from '@stayingupwind/core/bundle';
 import { modifyRouteRegex } from 'next/dist/lib/redirect-status.js';
 import { defaultConfig } from 'next/dist/server/config-shared.js';
 import { stripInternalQueries } from 'next/dist/server/internal-utils.js';
@@ -13,7 +13,9 @@ import { getNamedRouteRegex } from 'next/dist/shared/lib/router/utils/route-rege
 import { describe, expect, it, vi } from 'vitest';
 
 import { dropRouteParameterKeys } from '../src/incoming.ts';
+import { hasParameterCollision } from '../src/render-query.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
+import { conflictingParameters } from '../src/route-parameters.ts';
 import { resolvedOf } from '../src/routing.ts';
 import { baseRequestMeta, type RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
@@ -218,6 +220,41 @@ async function readBy(built: Built, path: string) {
 }
 
 describe('search keys that also name dynamic segments', () => {
+  it('considers only the keys of the query itself', () => {
+    const query = Object.create({ nxtPid: 'sale' }) as Record<string, string>;
+    query['id'] = '';
+    expect(hasParameterCollision(query)).toBe(false);
+    query['nxtPid'] = 'sale';
+    expect(hasParameterCollision(query)).toBe(true);
+  });
+
+  it('recovers the template of a prerendered member before checking for a collision', () => {
+    const route = '/shop/[category]';
+    const pathname = '/shop/sale';
+    const member: Prerender = { route, pathname, id: pathname, parentOutputId: route, groupId: 1 };
+    const store = {
+      ...deployment({ route, kind: 'app-page' }),
+      prerendersByPathname: new Map([[pathname, member]]),
+    };
+    expect(
+      conflictingParameters(store, pathname, pathname, { category: '', nxtPcategory: 'sale' }),
+    ).toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '' },
+    });
+  });
+
+  it('uses the page parameters for a Pages data request', () => {
+    const route = '/report/[category]';
+    const store = deployment({ route, kind: 'pages' });
+    const pathname = `/_next/data/${BUILD_ID}/report/sale.json`;
+    const query = { category: 'books', nxtPcategory: 'sale', sort: 'new' };
+    expect(conflictingParameters(store, route, pathname, query)).toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: 'sale', sort: 'new' },
+    });
+  });
+
   it.each([
     {
       path: '/search?category=books&sort=new',
