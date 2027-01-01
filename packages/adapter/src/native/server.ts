@@ -10,7 +10,12 @@ import {
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
 import { TaskGroup } from '@stayingupwind/runtime/native';
-import entry, { closeNodeBridge, configureImageCache, ownRequestHost } from 'arkor:native-function';
+import entry, {
+  closeNodeBridge,
+  configureImageCache,
+  isBufferedGet,
+  ownRequestHost,
+} from 'arkor:native-function';
 
 // Private host sources are embedded into the published executable, never imported by its user.
 import { createNativeCache } from '../../../cache/src/native/index.ts';
@@ -152,7 +157,7 @@ async function main(): Promise<void> {
   const requests = new TaskGroup(report);
   const env = { UPWIND_NODE_CACHE: cache.binding };
   // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
-  const answering = { compress: manifest.compress !== false };
+  const answering = { compress: manifest.compress !== false, isBufferedGet };
   const server = createServer((req, res) => {
     let request: Request;
     try {

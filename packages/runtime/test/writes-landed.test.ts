@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RequestWrites } from '../src/cache/context.ts';
-import { bufferedGet } from '../src/held-end.ts';
+import { bufferedGet, isBufferedGet } from '../src/held-end.ts';
 import { keepsItsLength } from '../src/kept-length.ts';
 import { withHeadersChanged } from '../src/reframe.ts';
 import { concatShell, WRITES_LAND_WITHIN_MS, withWritesLanded } from '../src/serve.ts';
@@ -177,13 +177,17 @@ describe('a response ended after its request’s cache writes', () => {
 
   it('sends the complete GET body without piping it through another stream', async () => {
     const writes = new RequestWrites();
-    const answer = bufferedGet(Response.json({ ready: true }));
+    const payload = { ready: true };
+    const length = Buffer.byteLength(JSON.stringify(payload));
+    const answer = bufferedGet(Response.json(payload), length);
     const updated = withHeadersChanged(answer, (headers) => {
       headers.set('x-nextjs-cache', 'MISS');
     });
     const sent = await withWritesLanded(updated, writes);
     expect(sent.body).toBe(updated.body);
-    await expect(sent.json()).resolves.toStrictEqual({ ready: true });
+    expect(isBufferedGet(sent.body, length)).toBe(true);
+    expect(isBufferedGet(sent.body, length - 1)).toBe(false);
+    await expect(sent.json()).resolves.toStrictEqual(payload);
     await expect(writes.ended).resolves.toBeUndefined();
   });
 
@@ -191,7 +195,8 @@ describe('a response ended after its request’s cache writes', () => {
     const writes = new RequestWrites();
     const write = deferred();
     writes.add(write.promise);
-    const sent = await withWritesLanded(bufferedGet(new Response('done')), writes);
+    const sent = await withWritesLanded(bufferedGet(new Response('done'), 4), writes);
+    expect(isBufferedGet(sent.body, 4)).toBe(false);
     const read = sent.text();
     await expect(settledYet(read)).resolves.toBe(false);
     write.resolve();

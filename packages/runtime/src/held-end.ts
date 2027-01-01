@@ -16,15 +16,17 @@ const ends = new WeakMap<ReadableStream<Uint8Array>, HeldEnd>();
 
 // A complete Route Handler generation has already been read through EOF.
 // This marker follows its bytes across changes to response headers.
-const buffered = new WeakSet<ReadableStream<Uint8Array>>();
+const buffered = new WeakMap<ReadableStream<Uint8Array>, number>();
 
-export function bufferedGet(response: Response): Response {
-  if (response.body !== null) buffered.add(response.body);
+export function bufferedGet(response: Response, byteLength: number): Response {
+  if (response.body !== null) buffered.set(response.body, byteLength);
   return response;
 }
 
-export function isBufferedGet(body: ReadableStream<Uint8Array>): boolean {
-  return buffered.has(body);
+export function isBufferedGet(body: ReadableStream<Uint8Array> | null, limit = Infinity): boolean {
+  if (body === null) return false;
+  const length = buffered.get(body);
+  return length !== undefined && length <= limit;
 }
 
 /** `body`, whose end waits for what `end` is given. */

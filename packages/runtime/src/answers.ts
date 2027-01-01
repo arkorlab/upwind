@@ -106,7 +106,9 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
   }
   if (answer.postponed === undefined) {
     const complete = new Response(answer.body as BodyInit, { status, headers });
-    return answer.representation === ROUTE_BODY ? bufferedGet(complete) : complete;
+    return answer.representation === ROUTE_BODY
+      ? bufferedGet(complete, answer.body.byteLength)
+      : complete;
   }
   const rest = resume({ input, handler, postponed: answer.postponed, url: answer.url });
   return new Response(concatShell(answer.body, rest), { status, headers });
