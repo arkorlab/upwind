@@ -151,6 +151,33 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
   return { read, requestRoute, publish, authority, cache, pending, load };
 }
 
+/** KV still says absent for a path that another isolate has already published. */
+async function publishedElsewhere() {
+  const app = deployment();
+  const { authority, cache } = app;
+  const descriptor = { kind: 'app-route', route: DAILY, pathname: '/daily/new' } as const;
+  const { entryId } = await deriveEntry(SCOPE, descriptor);
+  const body = { path: descriptor.pathname, count: 99 };
+  const current = {
+    generationId: 'generation-1',
+    seq: 1,
+    policy: policyFromCacheControl({ revalidate: 3600 }),
+    cacheTimestamp: NOW,
+    condemned: null,
+    status: 200,
+  };
+  await authority.record(
+    descriptor,
+    { ...current, headers: { 'content-type': 'application/json' }, tags: [] },
+    new TextEncoder().encode(JSON.stringify(body)),
+    'runtime',
+  );
+  const record = await cache.host.readRecord(entryId);
+  if (record === undefined) throw new Error('missing published GET');
+  vi.spyOn(cache.host, 'readRecord').mockResolvedValue(undefined);
+  return { ...app, record, body, current };
+}
+
 describe('static GET Route Handler generations', () => {
   beforeAll(installManifest);
 
@@ -321,24 +348,55 @@ describe('static GET Route Handler generations', () => {
     }
   });
 
-  it('does not replace an entry that the host says is already fresh', async () => {
-    const { read, cache, authority } = deployment();
+  it('uses the generation that arrived while a slower first GET was rendering', async () => {
+    const { requestRoute, read, authority, pending } = deployment();
+    const started = Promise.withResolvers<true>();
+    const finish = Promise.withResolvers<true>();
+    vi.mocked(invokeNodeHandler).mockImplementationOnce(async () => {
+      started.resolve(true);
+      await finish.promise;
+      return Response.json(
+        { path: '/daily/new', count: 99 },
+        { headers: { 'cache-control': 's-maxage=3600' } },
+      );
+    });
+    const slow = requestRoute(DAILY, '/daily/new');
+    let winner: unknown;
+    try {
+      await started.promise;
+      winner = await read(DAILY, '/daily/new');
+    } finally {
+      finish.resolve(true);
+    }
+    const response = await slow;
+    const body: unknown = await response.json();
+    await Promise.all(pending);
+    expect(winner).toStrictEqual({ path: '/daily/new', count: 1 });
+    expect(body).toStrictEqual(winner);
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(winner);
+    expect(authority.commits).toHaveLength(1);
+    expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
+  });
+
+  it('answers the very first GET from a nearby publication even when KV still says absent', async () => {
+    const { read, cache, record, body, authority, load } = await publishedElsewhere();
+    vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValueOnce(record);
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
+    expect(authority.calls).not.toContain('POST /attempts');
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('keeps a remote winner learned after the first bytes for the following GET', async () => {
+    const { read, cache, authority, current, record, body } = await publishedElsewhere();
     const start = cache.host.startAttempt.bind(cache.host);
     vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
       const lease = await start(input);
-      return {
-        ...lease,
-        current: {
-          generationId: 'earlier-publish',
-          seq: 1,
-          policy: policyFromCacheControl({ revalidate: 3600 }),
-          cacheTimestamp: NOW,
-          condemned: null,
-          status: 200,
-        },
-      };
+      return { ...lease, current, record };
     });
     await read(DAILY, '/daily/new');
+    await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
     expect(authority.commits).toHaveLength(0);
     expect(authority.failures).toMatchObject([{ outcome: 'skipped' }]);
   });

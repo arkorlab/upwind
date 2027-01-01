@@ -527,6 +527,7 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   ) {
     return firstRoute(
       input,
+      entryId,
       (held) => renderStatic(input, crypto.randomUUID(), held),
       (first) => withLease(input, entryId, kept, first),
     );

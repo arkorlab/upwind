@@ -543,12 +543,22 @@ function freshMemo(
   runtime: CacheRuntime,
   entryId: string,
   pack: DecodedGenerationPack | null | undefined,
-): CurrentLookup | undefined {
+): Extract<CurrentLookup, { kind: 'generation' }> | undefined {
   if (pack === undefined || pack === null) return undefined;
   const validity = judged(runtime, pack, nowMs());
   return SEVERITY[validity] === SEVERITY.fresh
     ? { kind: 'generation', current: { entryId, pack, validity } }
     : undefined;
+}
+
+/** A commit that overtook a first render, judged again without a second gateway or Cache API read. */
+export function freshHeldGeneration(
+  runtime: CacheRuntime,
+  entryId: string,
+): CurrentGeneration | undefined {
+  const pack = runtime.recordMemo.get(entryId);
+  if (pack === undefined || pack === null || !servableRecord(pack)) return undefined;
+  return freshMemo(runtime, entryId, pack)?.current;
 }
 
 /** Join the exact primary call within its original lifetime, even if the mutable join table changed. */

@@ -1,6 +1,7 @@
 import { nowMs } from './clock.ts';
+import { freshHeldGeneration } from './current.ts';
 import { HeldTags } from './held-tags.ts';
-import type { CompletedRender } from './publishing.ts';
+import { answeringAtOnce, type CompletedRender } from './publishing.ts';
 import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
 import type { StaticRender } from './static-pages.ts';
 
@@ -33,6 +34,7 @@ async function publishFirst(start: Start, first: CompletedRender): Promise<Publi
  */
 export async function firstRoute(
   input: RegenerationInput,
+  entryId: string | undefined,
   capture: (held: HeldTags) => Promise<StaticRender | undefined>,
   start: Start,
 ): Promise<RegenerationOutcome> {
@@ -49,6 +51,15 @@ export async function firstRoute(
   } finally {
     held.close();
   }
+  // Another request can win while the handler is reading its data. Prefer that answer before
+  // sending any bytes. A remote-only winner can surface later in the lease response, when it
+  // is too late to switch bodies. Waiting for that response would gate every miss on the region.
+  const { runtime } = input;
+  const current = entryId === undefined ? undefined : freshHeldGeneration(runtime, entryId);
+  if (current !== undefined) return { kind: 'superseded', current };
+  const winner = answeringAtOnce(runtime, input.target.reason, entryId);
+  if (winner !== undefined)
+    return { kind: 'busy', publishing: winner.render, published: winner.published };
   if (render === undefined) return { kind: 'skipped', render };
   if (render.status >= SERVER_ERROR) {
     return {
