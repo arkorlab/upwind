@@ -1354,6 +1354,33 @@ describe('the host serves complete route-body generations', () => {
     await test.drain();
   });
 
+  it.each(['*', 'unreadable'])(
+    'reads the published GET past an absence after a %s receipt',
+    async (value) => {
+      const test = await fixture();
+      const { memory } = test.edge.runtime;
+      const page = kvGenerationKey(SCOPE, 'member');
+      memory.absentRecords.set(page, NOW);
+      await runtimeBodyType(test, 'image/png');
+      // Even an absence under the GET's own key cannot stand in for its record.
+      memory.absentRecords.set(test.key, NOW);
+      memory.generations.set(
+        test.key,
+        { pack: test.pack, readAt: NOW, bytes: test.record.byteLength },
+        test.record.byteLength,
+      );
+      takePublishedRoutes(memory, SCOPE, value);
+      expect(memory.generations.get(test.key)).toBeUndefined();
+      const response = await test.serve();
+      expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(BODY);
+      expect(memory.generations.get(test.key)?.pack.header.revision).toBe(2);
+      expect(test.dispatch).not.toHaveBeenCalled();
+      expect(memory.absentRecords.get(page)).toBe(NOW);
+      expect(memory.invalidations.absencesHeldFrom(SCOPE)).toBeUndefined();
+      await test.drain();
+    },
+  );
+
   it('honours an at-once tag invalidation before the time deadline', async () => {
     const test = await fixture();
     const untouched = {

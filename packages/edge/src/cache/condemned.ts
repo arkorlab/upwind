@@ -200,7 +200,12 @@ export function takePublishedRoutes(memory: EdgeMemory, scopeId: string, value: 
   forgetPublished(memory, scopeId, entries);
 }
 
-/** No scan of unrelated generations where the response names the entries it replaced. */
+/**
+ * No scan of unrelated generations where the response names the entries it replaced.
+ * Only page members hold absences (`memberRouteSchema`). A GET has a different entry
+ * kind and `route-body.ts` always reads past an absence. Even an oversized receipt must
+ * leave the scope's page misses alone or each would start waiting for KV again.
+ */
 function forgetPublished(
   memory: EdgeMemory,
   scopeId: string,
@@ -214,7 +219,6 @@ function forgetPublished(
     const key = kvGenerationKey(scopeId, entryId);
     const held = memory.generations.get(key);
     if (held !== undefined && held.pack.header.revision < revision) memory.generations.delete(key);
-    memory.absentRecords.delete(key);
   }
 }
 
