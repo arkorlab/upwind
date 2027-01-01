@@ -20,6 +20,7 @@ import {
   type PartInput,
 } from '../src/handlers/hosted-parts.ts';
 import { InvalidationMemory } from '../src/memory/invalidations.ts';
+import { PublishedRoutes } from '../src/memory/published-routes.ts';
 import { rememberTieredRevision } from '../src/memory/tiered-revisions.ts';
 
 // Exercise real generation decisions and the exact build fence, with storage and dispatch mocked.
@@ -107,7 +108,14 @@ function fixture(kind: Part) {
       app: { deploymentId: DEPLOYMENT },
       // A host with no scope signals, which a generation read then looks at none of.
       host: {},
-      runtime: { now: () => NOW, memory: { invalidations, generations: new Map() } },
+      runtime: {
+        now: () => NOW,
+        memory: {
+          invalidations,
+          publishedRoutes: new PublishedRoutes(() => NOW),
+          generations: new Map(),
+        },
+      },
       policy: {
         ...DEFAULT_DELIVERY_POLICY,
         runtimeCache: { ...DEFAULT_RUNTIME_CACHE_SETTINGS, generations: 'on' },
