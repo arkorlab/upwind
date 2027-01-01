@@ -43,6 +43,7 @@ import {
 } from './rewritten-path.ts';
 import {
   appRouteParameters,
+  conflictingParameters,
   isReadOffPath,
   readsAsUnresolved,
   resolvedParams,
@@ -714,7 +715,8 @@ export function resolvedOf(
       url: `${target.pathname}${queryString(renderQuery(target.query))}`,
     };
   }
-  const params = appRouteParameters(store, page, requestPathname);
+  const collision = conflictingParameters(store, page, requestPathname, target.query);
+  const params = collision?.params ?? appRouteParameters(store, page, requestPathname);
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
   const pathname = prerenderedName(store, page, requestPathname);
@@ -735,7 +737,7 @@ export function resolvedOf(
     ...(params !== undefined && {
       parameters: {
         params: unresolved ? resolvedParams(params) : params,
-        query: renderQuery(target.query),
+        query: collision?.query ?? renderQuery(target.query),
       },
     }),
     ...(spelled !== undefined && {

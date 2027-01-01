@@ -188,8 +188,8 @@ class PreparedRoute extends RouteModule {
   }
 }
 
-/** The parameters and the query the handler reads. */
-async function readBy(built: Built, path: string) {
+/** The URL and original query Next.js uses for asPath and resolvedUrl, beside the handler inputs. */
+async function preparedFor(built: Built, path: string) {
   const { input, resolved } = await handedOver(built, path);
   const request = new IncomingMessage(new Socket());
   request.url = resolved.url;
@@ -204,8 +204,71 @@ async function readBy(built: Built, path: string) {
   }
   const query = { ...prepared.query };
   stripInternalQueries(query);
-  return { params: prepared.params, query };
+  return {
+    params: prepared.params,
+    query,
+    originalQuery: prepared.originalQuery,
+    url: request.url,
+  };
 }
+
+async function readBy(built: Built, path: string) {
+  const { params, query } = await preparedFor(built, path);
+  return { params, query };
+}
+
+describe('search keys that also name dynamic segments', () => {
+  it.each([
+    {
+      path: '/search?category=books&sort=new',
+      params: {},
+      query: { category: 'books', sort: 'new' },
+    },
+    {
+      path: '/search?category=books&category=music',
+      params: {},
+      query: { category: ['books', 'music'] },
+    },
+    {
+      path: '/search/sale?category=books',
+      params: { category: ['sale'] },
+      query: { category: 'books' },
+    },
+    { path: '/search/sale?category=index', params: { category: ['sale'] }, query: {} },
+  ])(
+    'prepares optional catch-all $path independently of its query',
+    async ({ path, params, query }) => {
+      const route = '/search/[[...category]]';
+      expect(await readBy({ route, kind: 'app-page' }, path)).toStrictEqual({ params, query });
+    },
+  );
+
+  it('keeps an empty search value beside a required segment', async () => {
+    const built: Built = { route: '/shop/[category]', kind: 'app-page' };
+    expect(await readBy(built, '/shop/sale?category=&sort=new')).toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '', sort: 'new' },
+    });
+  });
+
+  it.each([
+    { search: '?category=books&sort=new', category: 'books' },
+    { search: '?category=&sort=new', category: '' },
+    { search: '?category=books&category=music', category: ['books', 'music'] },
+    { search: '?category=sale', category: undefined },
+  ])(
+    'keeps only distinct client values in the Pages URL for $search',
+    async ({ search, category }) => {
+      const path = '/report/sale';
+      const built: Built = { route: '/report/[category]', kind: 'pages' };
+      const result = await preparedFor(built, path + search);
+
+      expect(result.params).toStrictEqual({ category: 'sale' });
+      expect(result.originalQuery['category']).toStrictEqual(category);
+      expect(result.url).toBe(category === undefined ? path : path + search);
+    },
+  );
+});
 
 /** One segment of a path on the wire, and what it holds: itself, decoded once. */
 const SEGMENTS: readonly (readonly [spelled: string, value: string])[] = [

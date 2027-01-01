@@ -2,13 +2,15 @@ import type { ResolveRoutesResult } from '@next/routing';
 import {
   type Entrypoint,
   type EntrypointKind,
+  pageOfDataPathname,
   type Prerender,
   standsForClass,
 } from '@stayingupwind/core/bundle';
 import { builtNameOf, keyedParameters, requestPathOf } from '@stayingupwind/core/manifest';
 
 import { resumeUrl } from './incoming.ts';
-import { handlerQuery } from './render-query.ts';
+import { handlerQuery, renderQuery } from './render-query.ts';
+import type { RenderParameters } from './serve.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
 import { entrypointKindOf, findShell, type Store, unlocalizedRouteOf } from './store.ts';
 
@@ -359,6 +361,50 @@ function metadataParameters(
   return Object.fromEntries(
     Object.entries(named).map(([key, value]) => [key.slice('nxtP'.length), value]),
   );
+}
+
+/** A client key also named by a prefixed route parameter, including an omitted catch-all. */
+function hasCollision(query: Readonly<Record<string, unknown>>): boolean {
+  for (const key in query) {
+    if (
+      key.startsWith('nxtP') &&
+      key.length > 'nxtP'.length &&
+      Object.hasOwn(query, key.slice('nxtP'.length))
+    )
+      return true;
+  }
+  return false;
+}
+
+/**
+ * RouteModule.prepare consumes nxtP values before restoring the original query. It loses an
+ * empty value on either side. As for an escaped catch-all, hand over the two inputs separately.
+ * Pages also compares the original URL with the merged query to remove only matching route
+ * params from req.url and resolvedUrl. A data URL names the same parameters as its page.
+ */
+export function conflictingParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+  query: Readonly<Record<string, unknown>>,
+): RenderParameters | undefined {
+  if (!route.includes('[') || !hasCollision(query)) return undefined;
+  const { buildId, config } = store.manifest;
+  const template = store.prerendersByPathname.get(route)?.route ?? route;
+  const entry = store.manifest.entrypoints.find((item) => item.pathname === template);
+  if (entry === undefined || entry.runtime === 'edge') return undefined;
+  const pages = entry.kind === 'pages' || entry.kind === 'pages-api';
+  const page = (path: string): string =>
+    pages ? (pageOfDataPathname(buildId, config.basePath, path) ?? path) : path;
+  const named = segmentedParameters(store, page(template), page(pathname), {
+    kind: entry.kind,
+    built: false,
+    all: true,
+  });
+  if (named === undefined) return undefined;
+  const params = metadataParameters(named);
+  const search = renderQuery(query);
+  return { params, query: pages ? { ...search, ...params } : search };
 }
 
 function queryParameters(
