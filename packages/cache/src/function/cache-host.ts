@@ -513,8 +513,12 @@ class GatewayHost implements CacheHost {
   }
 
   /** The data center's copy of a record a commit of this Function wrote, where it is later. */
-  async readNewerRecord(entryId: string, than: number): Promise<Uint8Array | undefined> {
-    return await this.#records?.find(entryId, than);
+  async readNewerRecord(
+    entryId: string,
+    than: number,
+    mode?: 'checked',
+  ): Promise<Uint8Array | undefined> {
+    return await this.#records?.find(entryId, than, mode);
   }
 
   readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {

@@ -576,6 +576,35 @@ describe('the room an isolate reads copies of records in', () => {
     vi.restoreAllMocks();
   });
 
+  it('can tell an unanswered Cache API lookup from a completed miss within the same budget', async () => {
+    const scopeId = scopeOfItsOwn();
+    const delayed = Promise.withResolvers<Response | undefined>();
+    const match = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('copy unavailable'))
+      .mockResolvedValueOnce(new Response('incomplete'))
+      .mockReturnValueOnce(delayed.promise)
+      .mockReturnValueOnce(delayed.promise);
+    vi.spyOn(caches, 'open').mockResolvedValue({ match } as unknown as Cache);
+    const host = hostOf(scopeId, authorityOf(scopeId));
+    const key = await pageEntryId(scopeId);
+    try {
+      await inRequest(async () => {
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).resolves.toBeUndefined();
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('copy unavailable');
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        await expect(host.readNewerRecord?.(key, 0)).resolves.toBeUndefined();
+        // Both lookup turns are still held by the delayed reads.
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        expect(match).toHaveBeenCalledTimes(5);
+      });
+    } finally {
+      delayed.resolve(undefined);
+    }
+  });
+
   it('is waited for, and a copy that has none in time is not read', async () => {
     const scopeId = scopeOfItsOwn();
     const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));

@@ -36,8 +36,10 @@ Vitest project.
 While KV catches up with a commit, a Function can find a newer delivery record in the data center's
 Cache API. The client keeps copies of up to 4 MiB for up to 120 seconds. It gives each read 100 ms
 in total to look up the copy, wait for room in the isolate and read the body. When that time runs
-out, `readNewerRecord` can return `undefined` even if the copy is present. The runtime continues
-without that copy. A miss alone does not tell you whether the commit succeeded.
+out, the default `readNewerRecord` can return `undefined` even if the copy is present. In
+`checked` mode a failed or timed-out lookup rejects within the same budget. The runtime can
+still render for a visitor. A generated-only revalidation reports an error when it cannot
+verify that the entry was absent.
 
 ## Entry points
 

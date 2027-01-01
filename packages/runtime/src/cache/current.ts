@@ -167,7 +167,9 @@ async function newerPack(
   // The read, the decoding and the check together under the deadline: a record is hashed to be
   // checked, and a long one past a quick read would keep the document waiting all the same.
   const read = async (): Promise<DecodedGenerationPack | undefined> => {
-    const bytes = await host.readNewerRecord?.(entryId, than);
+    // A cached miss alone cannot settle a generated-only check. The caller still decides
+    // whether an inconclusive read should let a visitor render (finishLookup).
+    const bytes = await host.readNewerRecord?.(entryId, than, than === 0 ? 'checked' : undefined);
     if (bytes === undefined) return undefined;
     const pack = await recordPackOf(bytes, entryId);
     if (pack?.header.scopeId !== runtime.scopeId)

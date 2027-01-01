@@ -88,9 +88,14 @@ export interface CacheHost {
    * nothing. A host whose reads are cached can answer `readRecord` with the generation a later one
    * replaced, or with none, for as long as its cache keeps that answer; the runtime asks this only
    * of an entry it found so, missing or no longer fresh, and never of one it is about to serve
-   * fresh. Optional: a host that keeps no such copy is read through `readRecord` alone.
+   * fresh. Optional: a host that keeps no such copy is read through `readRecord` alone. A
+   * checked lookup rejects when it cannot distinguish a failed or late read from absence.
    */
-  readNewerRecord?(entryId: string, than: number): Promise<Uint8Array | undefined>;
+  readNewerRecord?(
+    entryId: string,
+    than: number,
+    mode?: 'checked',
+  ): Promise<Uint8Array | undefined>;
 
   /**
    * The bytes of an artifact by id: a value too large to have travelled inline. With `reach` at

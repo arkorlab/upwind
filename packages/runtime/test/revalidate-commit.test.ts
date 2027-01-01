@@ -235,7 +235,8 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
     const record = await runtime.host.readRecord(entryId);
     vi.spyOn(runtime, 'log').mockImplementation(vi.fn());
     vi.spyOn(runtime.host, 'readRecord').mockResolvedValue(undefined);
-    vi.spyOn(runtime.host, 'readNewerRecord')
+    const newer = vi
+      .spyOn(runtime.host, 'readNewerRecord')
       .mockRejectedValueOnce(new Error('no answer when serving'))
       .mockRejectedValueOnce(new Error('no answer when checking'))
       .mockResolvedValueOnce(new Uint8Array([1]))
@@ -246,6 +247,7 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
     const visitor = await currentGeneration(runtime, descriptor, T0, vi.fn());
     expect(visitor.kind).toBe('none');
     await expect(check()).rejects.toThrow('could not verify');
+    expect(newer).toHaveBeenLastCalledWith(entryId, 0, 'checked');
     await expect(check()).rejects.toThrow('could not verify');
     expect(authority.commits).toHaveLength(1);
     vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
