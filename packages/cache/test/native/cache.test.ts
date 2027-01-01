@@ -265,6 +265,61 @@ describe('native cache', () => {
     );
   });
 
+  it('reports a large manual GET’s record revision without copying the body into the receipt', async () => {
+    const { host } = await openCache();
+    const pathname = '/data.csv';
+    const lease = leaseOf(
+      await host.startAttempt({
+        entry: { kind: 'app-route', route: pathname, pathname },
+        reason: 'manual',
+      }),
+    );
+    const { attemptId, fencingToken } = lease;
+    const bytes = new Uint8Array(5 * 1024 * 1024).fill(97);
+    const contentType = 'text/csv';
+    const headers = { 'content-type': contentType };
+    const body = await host.uploadArtifact({
+      attemptId,
+      fencingToken,
+      role: 'route-body',
+      bytes,
+      contentType,
+    });
+    const result = await host.commit(attemptId, {
+      fencingToken,
+      observedTagRevision: 0,
+      heldTagRevisions: {},
+      generation: {
+        cacheTimestamp: Date.now(),
+        producedAt: Date.now(),
+        reason: 'manual',
+        policy: policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+        status: 200,
+        headers,
+        tags: [],
+        outputs: [
+          {
+            representationKey: 'route-body',
+            pathname,
+            status: 200,
+            headers,
+            compute: 'static',
+            response: 'complete',
+            htmlSize: null,
+            artifacts: [{ ...body, role: 'route-body', contentType }],
+          },
+        ],
+      },
+    });
+    const record = packOf((await host.readRecord(lease.entryId)) ?? new Uint8Array());
+    expect(record.html.byteLength).toBe(bytes.byteLength);
+    expect(result).toStrictEqual({
+      kind: 'published',
+      generationId: record.header.generationId,
+      recordRevision: record.header.revision,
+    });
+  });
+
   it('a render cannot publish with a lost fencing token or a pre-invalidation tag view', async () => {
     const { host } = await openCache();
     const leased = await host.startAttempt(route);

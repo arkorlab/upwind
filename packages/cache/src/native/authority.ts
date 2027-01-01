@@ -388,6 +388,7 @@ export class NativeAuthority implements CacheHost {
           kind: 'published',
           generationId: result.generationId,
           ...(result.recordBytes !== undefined && { record: result.recordBytes }),
+          ...(result.recordRevision !== undefined && { recordRevision: result.recordRevision }),
         }
       : { kind: 'refused', reason: result.kind };
   }
