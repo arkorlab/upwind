@@ -621,12 +621,18 @@ describe('the room an isolate reads copies of records in', () => {
   it('is given back once a copy is read, for the reads after it', async () => {
     const scopeId = scopeOfItsOwn();
     const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));
-    // Exercise the real stream and read budget without timing eleven trips to Miniflare's disk
-    // against the 100 ms production deadline. The adjacent cases cover the Cache API and timeout.
+    // A byte-backed Response could time out under load even without disk I/O. Offer
+    // the full record in one chunk so the 100 ms deadline doesn't mask a leaked budget.
     const cache = {
       match: () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(record);
+            controller.close();
+          },
+        });
         return Promise.resolve(
-          new Response(record as BodyInit, {
+          new Response(body, {
             headers: { 'x-arkor-seq': '5', 'content-length': String(record.byteLength) },
           }),
         );
