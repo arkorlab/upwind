@@ -1,9 +1,15 @@
 # Native Node transport
 
-The native target invokes Next.js's Node entrypoints using real `IncomingMessage` and
-`ServerResponse` objects. The transport uses only Node built-ins; it opens no socket and changes
-no global when imported. The adapter selects it while building a Node deployment, so Workers
-bundles carry their existing transport alone.
+The native target forwards visitor requests to Next.js's Node entrypoints using real
+`IncomingMessage` and `ServerResponse` objects. Importing the transport opens no socket and changes
+no global. The adapter selects it while building a Node deployment.
+
+When the cache renders a synthetic static Route Handler GET, both targets use Next.js's own
+revalidation request and response pair in memory. The adapter bundles `server/lib/mock-request`
+from the app's Next.js peer. This avoids a second HTTP exchange. The native bridge still counts
+the invocation against its capacity and applies its header deadline and shutdown rules. The
+capture uses the same size limit and cancellation path as other static renders. A handler that
+sets a cookie is invoked again with the visitor's request and its response stays private.
 
 The public source API is available for a host's bundler:
 

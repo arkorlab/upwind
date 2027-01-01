@@ -20,6 +20,8 @@ export interface InvokeInput {
   readonly requestMeta: Record<string, unknown>;
   readonly waitUntil: (promise: Promise<unknown>) => void;
   readonly run?: Run | undefined;
+  /** A static GET made for the cache, never a visitor's request. */
+  readonly syntheticGet?: boolean;
   /** A capture can answer through its callback without ever writing an HTTP response. */
   readonly expectNoResponse?: boolean | undefined;
   /** A route's error page, invoked only while its response headers remain uncommitted. */

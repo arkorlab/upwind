@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   Agent,
-  type ClientRequest,
   createServer,
   type IncomingMessage,
   request as httpRequest,
@@ -13,10 +12,22 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
+import type { LocalGet, LocalResponse } from '../capture-get.ts';
 import { changesSomething, type InvokeInput, type Run } from '../invocation.ts';
 import { ownFraming } from '../loopback-framing.ts';
+import {
+  assertBodyAvailable,
+  boundedInteger,
+  defaultReport,
+  errorOf,
+  MAX_TIMEOUT_MS,
+  NodeBridgeError,
+  reportSafely,
+} from './errors.ts';
 import { responseHeaders, restoreRequest, singleRedirectLocation } from './headers.ts';
 import { TaskGroup } from './lifetime.ts';
+
+export { NodeBridgeError, type NodeBridgeErrorCode } from './errors.ts';
 
 /** The token is a one-use reference, not a serialization of callback-bearing request metadata. */
 const DISPATCH_HEADER = 'x-upwind-native-dispatch';
@@ -35,7 +46,6 @@ const DEFAULT_HEADERS_TIMEOUT_MS = 30_000;
 const KIB = 1024;
 const STREAM_BUFFER_KIB = 64;
 const STREAM_BUFFER_BYTES = STREAM_BUFFER_KIB * KIB;
-const MAX_TIMEOUT_MS = 2_147_483_647;
 const DISPATCH_TOKEN_BYTES = 32;
 const MAX_IDLE_SOCKETS = 16;
 const FAILED_REPRESENTATION_HEADERS = [
@@ -47,19 +57,6 @@ const FAILED_REPRESENTATION_HEADERS = [
   'last-modified',
   'location',
 ] as const;
-
-export type NodeBridgeErrorCode = 'capacity' | 'headers-timeout' | 'closing';
-
-/** Expected admission/deadline failures a native host can map to HTTP 503 or 504. */
-export class NodeBridgeError extends Error {
-  override readonly name = 'NodeBridgeError';
-  readonly code: NodeBridgeErrorCode;
-
-  constructor(code: NodeBridgeErrorCode, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.code = code;
-  }
-}
 
 export interface NodeBridgeOptions {
   readonly maxInFlight?: number | undefined;
@@ -86,50 +83,23 @@ interface Invocation {
   served?: { readonly request: IncomingMessage; readonly socket: Socket } | undefined;
 }
 
-function boundedInteger(value: number, name: string): number {
-  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMEOUT_MS) {
-    throw new RangeError(`${name} must be a positive bounded integer`);
-  }
-  return value;
-}
-
-function assertBodyAvailable(request: Request): void {
-  if (request.bodyUsed || request.body?.locked === true) {
-    throw new TypeError('native invocation requires an unused request body');
-  }
-}
-
-function errorOf(error: unknown): Error {
-  return error instanceof Error ? error : new Error('native invocation failed', { cause: error });
-}
-
-function defaultReport(error: unknown): void {
-  // eslint-disable-next-line no-console
-  console.error('next-runtime: native handler failed', error);
-}
-
-async function reportSafely(report: (error: unknown) => unknown, error: unknown): Promise<void> {
-  try {
-    await report(error);
-  } catch {
-    // A reporter cannot turn a handled transport failure into an unhandled rejection.
-  }
-}
-
-class NativeBridge implements NodeBridge {
+/** The adapter can supply Next's own in-process transport for static GET captures. */
+export class NativeBridge implements NodeBridge {
   readonly #limit: number;
   readonly #headersTimeoutMs: number;
   readonly #report: (error: unknown) => void;
   readonly #tasks: TaskGroup;
   readonly #agent: Agent;
   readonly #active = new Map<string, Invocation>();
-  readonly #clients = new Set<ClientRequest>();
+  readonly #clients = new Set<{ destroy(error: Error): void }>();
+  readonly #localGet: LocalGet | undefined;
   #server: Server | undefined;
   #starting: Promise<number> | undefined;
   #closing: Promise<boolean> | undefined;
   #stopping = false;
 
-  constructor(options: NodeBridgeOptions) {
+  constructor(options: NodeBridgeOptions, localGet?: LocalGet) {
+    this.#localGet = localGet;
     this.#limit = boundedInteger(options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT, 'maxInFlight');
     this.#headersTimeoutMs = boundedInteger(
       options.headersTimeoutMs ?? DEFAULT_HEADERS_TIMEOUT_MS,
@@ -359,6 +329,10 @@ class NativeBridge implements NodeBridge {
     restoreRequest(req, invocation.input.request, invocation.url);
     singleRedirectLocation(res);
     ownFraming(req.method, res);
+    this.#run(id, invocation, req, res);
+  }
+
+  #run(id: string, invocation: Invocation, req: IncomingMessage, res: ServerResponse): void {
     const handled = this.#handle(id, invocation, req, res);
     this.#tasks.waitUntil(handled);
     this.#retain(invocation.input, res, handled);
@@ -462,6 +436,39 @@ class NativeBridge implements NodeBridge {
     }
   }
 
+  /** Keep the same admission, handler lifetime, timeout and shutdown as the socket transport. */
+  async #capture(id: string, invocation: Invocation, local: LocalResponse): Promise<Response> {
+    const { req, res, answer } = local;
+    const { signal } = invocation.input.request;
+    const abort = (): void => {
+      res.destroy(errorOf(signal.reason));
+    };
+    const timeout = setTimeout(() => {
+      res.destroy(
+        new NodeBridgeError(
+          'headers-timeout',
+          'native handler did not send headers before its deadline',
+        ),
+      );
+    }, this.#headersTimeoutMs);
+    invocation.accepted = true;
+    this.#clients.add(res);
+    signal.addEventListener('abort', abort, { once: true });
+    res.once('close', () => {
+      this.#clients.delete(res);
+      signal.removeEventListener('abort', abort);
+      invocation.transportFinished = true;
+      this.#release(id, invocation);
+    });
+    singleRedirectLocation(res);
+    this.#run(id, invocation, req, res);
+    try {
+      return await answer;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async #close(timeoutMs: number): Promise<boolean> {
     if (this.#starting === undefined) {
       this.#agent.destroy();
@@ -532,6 +539,13 @@ class NativeBridge implements NodeBridge {
       input.request.signal.throwIfAborted();
       // Another invocation may have acquired this same body while both awaited cold startup.
       assertBodyAvailable(input.request);
+      if (
+        input.syntheticGet === true &&
+        this.#localGet !== undefined &&
+        input.request.method === 'GET' &&
+        input.request.body === null
+      )
+        return await this.#capture(id, invocation, this.#localGet(input.request, invocation.url));
       return await this.#exchange(port, id, invocation);
     } catch (error) {
       invocation.transportFinished = true;

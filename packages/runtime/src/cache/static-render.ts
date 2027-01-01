@@ -142,6 +142,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     const query = input.prepareQuery === undefined ? undefined : await input.prepareQuery(request);
     const response = await invokeNodeHandler({
       handler: input.handler,
+      syntheticGet: input.kind === 'app-route',
       request,
       url: staticUrl(input),
       requestMeta: {
