@@ -29,8 +29,12 @@ export type LocalGet = (request: Request, url: string) => LocalResponse;
  * a cookie, a dynamic response or the byte limit can end that read at any point.
  */
 export const captureGet: LocalGet = (request, url) => {
-  const headers = Object.fromEntries(request.headers);
-  headers['host'] ??= new URL(request.url).host;
+  // Next calls headers.hasOwnProperty on a normal object. Only an own
+  // Host field may replace the URL's host on this synthetic request.
+  const fields = Object.fromEntries(request.headers);
+  const headers = Object.hasOwn(fields, 'host')
+    ? fields
+    : { ...fields, host: new URL(request.url).host };
   const answer = Promise.withResolvers<Response>();
   let controller: ReadableStreamDefaultController<Uint8Array>;
   let paused = false;

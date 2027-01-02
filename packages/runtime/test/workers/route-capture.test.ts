@@ -1,8 +1,11 @@
 import { once } from 'node:events';
 
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../../src/app-module.ts';
+import { yieldFirstWrite } from '../../src/cache/first-lease.ts';
+import { HeldTags } from '../../src/cache/held-tags.ts';
+import { createCacheRuntime } from '../../src/cache/runtime.ts';
 import { captureGet } from '../../src/capture-get.ts';
 import { invokeNodeHandler } from '../../src/node-bridge.ts';
 
@@ -57,6 +60,53 @@ describe('a synthetic GET inside a Worker', () => {
       await Promise.all(pending);
     },
   );
+
+  it('yields to delivery before starting the first write timer in workerd', async () => {
+    const runtime = createCacheRuntime({
+      env: {
+        NEXT_DEPLOYMENT_ID: 'dpl_4Fixture2Minima1AppXy',
+        ARKOR_CACHE_GATEWAY_URL: 'https://cache.fixture.test',
+        ARKOR_CACHE_TOKEN: 'test-token',
+      },
+      now: Date.now,
+    });
+    assert.isDefined(runtime);
+    const { answer } = render((_req, res) => {
+      res.end('ready');
+      return Promise.resolve();
+    });
+    const response = await answer;
+    const html = await response.bytes();
+    const at = Date.now();
+    // Use real Worker timers. An absolute time threshold would depend on the test runner's load.
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const writing = yieldFirstWrite(runtime, 'entry', {
+        render: {
+          html,
+          headers: {},
+          cacheControl: { revalidate: 60 },
+          status: response.status,
+          segments: new Map(),
+          data: undefined,
+          rscData: undefined,
+          postponed: undefined,
+        },
+        observedAt: at,
+        at,
+        began: at,
+        observedTagRevision: 0,
+        observedLosses: 0,
+        held: new HeldTags(),
+      });
+      // No I/O turn has elapsed yet. The handoff deadline must not already be ticking.
+      expect(timers.mock.calls.map((call) => call[1])).toStrictEqual([0]);
+      await writing;
+      expect(timers.mock.calls[1]?.[1]).toBeGreaterThan(0);
+    } finally {
+      timers.mockRestore();
+    }
+  });
 
   it('releases a render that the capture reader has cancelled', async () => {
     const closed = Promise.withResolvers<true>();
