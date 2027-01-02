@@ -5,6 +5,8 @@ import {
 } from '@stayingupwind/host/cache';
 import type { AttemptRequest } from '@stayingupwind/runtime/cache-host';
 
+import { mayContain, readFilter } from '../entry-filter.ts';
+
 // On a busy scope ask a little before the default five-second hold
 // expires. Replacing a valid list with an unanswered request would put
 // the next GET back on KV. Each list still expires from its own start.
@@ -18,6 +20,28 @@ interface Survey {
   readonly known: Set<string>;
 }
 
+type Entries = Pick<ReadonlySet<string>, 'has'>;
+
+function entriesOf(answer: Extract<StartAttemptResponse, { kind: 'leased' }>): Entries | undefined {
+  const { packedEntrySuffixes: packed, entryFilter } = answer;
+  if (entryFilter !== undefined) {
+    if (packed !== undefined) return undefined;
+    const filter = readFilter(entryFilter);
+    return filter === undefined ? undefined : { has: (id: string) => mayContain(filter, id) };
+  }
+  if (
+    packed === undefined ||
+    packed.length % ENTRY_SUFFIX_LENGTH !== 0 ||
+    packed.length >= MAX_ENTRY_SUFFIXES * ENTRY_SUFFIX_LENGTH
+  )
+    return undefined;
+  const entries = new Set<string>();
+  for (let offset = 0; offset < packed.length; offset += ENTRY_SUFFIX_LENGTH) {
+    entries.add(packed.slice(offset, offset + ENTRY_SUFFIX_LENGTH));
+  }
+  return entries;
+}
+
 /**
  * A small scope can tell the Function about absent paths when it grants an
  * unrelated lease. Suffix collisions cost a lookup. No suffix can prove a hit.
@@ -26,7 +50,7 @@ interface Survey {
  */
 export class ScopePresence {
   #next = 0;
-  #survey: Survey | undefined;
+  #survey: (Survey & { readonly entries: Entries }) | undefined;
   #pending: Survey | undefined;
 
   // A grant or a consumed absence must be remembered by both lists
@@ -62,17 +86,10 @@ export class ScopePresence {
     if (requested === undefined || requested !== this.#pending) return;
     this.#pending = undefined;
     if (suffix === undefined || answer?.kind !== 'leased') return;
-    const packed = answer.packedEntrySuffixes;
-    if (packed === undefined || packed.length % ENTRY_SUFFIX_LENGTH !== 0) return;
-    // Only an aligned suffix can vouch for this list. The local set
-    // already includes the grant, even if the server omitted it.
-    let granted = false;
-    for (let offset = 0; offset < packed.length; offset += ENTRY_SUFFIX_LENGTH) {
-      const id = packed.slice(offset, offset + ENTRY_SUFFIX_LENGTH);
-      if (id === suffix) granted = true;
-      if (requested.known.add(id).size >= MAX_ENTRY_SUFFIXES) return;
-    }
-    if (granted) this.#survey = requested;
+    const entries = entriesOf(answer);
+    // The set of local observations already contains this grant. The
+    // authority's own index must independently account for it.
+    if (entries?.has(suffix) === true) this.#survey = { ...requested, entries };
   }
 
   absent(entryId: string, holdMs: number): boolean {
@@ -81,8 +98,8 @@ export class ScopePresence {
     const suffix = entryId.slice(-ENTRY_SUFFIX_LENGTH);
     // Remember a repeated lookup in the replacement list, too. A render
     // may have consumed this absence before the new survey started.
-    const unseen = !current.known.has(suffix);
-    this.#include(suffix);
+    const unseen = !current.known.has(suffix) && !current.entries.has(suffix);
+    if (unseen || this.#pending !== undefined) this.#include(suffix);
     return unseen;
   }
 }

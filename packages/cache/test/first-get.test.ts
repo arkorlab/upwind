@@ -182,13 +182,18 @@ describe('a small unbuilt GET on the cache gateway', () => {
 
   it.each([
     { count: 300, complete: true },
-    { count: MAX_ENTRY_SUFFIXES + 1, complete: false },
+    { count: MAX_ENTRY_SUFFIXES - 1, complete: true },
+    { count: MAX_ENTRY_SUFFIXES + 1, complete: true },
+    { count: 900, complete: true },
+    { count: 2046, complete: true },
+    { count: 2047, complete: false },
+    { count: 2049, complete: false },
   ])(
     'skips KV only for a complete index on the same lease ($count entries)',
     async ({ count, complete }) => {
       const { host, stub, send } = await setup();
       // Populate the covering index without making hundreds of separate lease requests.
-      const ids = Array.from({ length: count }, (_, n) => String(n).padStart(3, '0'));
+      const ids = Array.from({ length: count }, (_, n) => n.toString(36).padStart(3, '0'));
       await runInDurableObject(stub, (_, state) => {
         const { sql } = state.storage;
         sql.exec(
@@ -207,10 +212,16 @@ describe('a small unbuilt GET on the cache gateway', () => {
       const grant = grantOf(await host.startAttempt(miss));
       expect(send).toHaveBeenCalledTimes(1);
       expect(host.absentFromScope?.(grant.entryId, 5000)).toBe(false);
-      for (const id of ids) expect(host.absentFromScope?.(`existing-${id}`, 5000)).toBe(false);
-      const fresh = grant.entryId.endsWith('zzz') ? 'new-yyy' : 'new-zzz';
-      expect(host.absentFromScope?.(fresh, 5000)).toBe(complete);
-      expect(host.absentFromScope?.(fresh, 5000)).toBe(false);
+      expect(ids.some((id) => host.absentFromScope?.(`existing-${id}`, 5000) === true)).toBe(false);
+      // A collision can add a KV read. It can never hide an existing entry.
+      const fresh = Array.from(
+        { length: 100 },
+        (_, index) => `new-w${String(index).padStart(2, '0')}`,
+      );
+      const skipped = fresh.filter((id) => host.absentFromScope?.(id, 5000) === true);
+      expect(skipped.length).toBeGreaterThanOrEqual(complete ? 76 : 0);
+      expect(skipped.length).toBeLessThanOrEqual(complete ? fresh.length : 0);
+      expect(skipped.some((id) => host.absentFromScope?.(id, 5000) === true)).toBe(false);
     },
   );
 

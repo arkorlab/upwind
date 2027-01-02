@@ -1,6 +1,7 @@
 import { MAX_ENTRY_SUFFIXES, type StartAttemptResponse } from '@stayingupwind/host/cache';
 import { describe, expect, it, vi } from 'vitest';
 
+import { entryFilter } from '../src/entry-filter.ts';
 import { ScopePresence } from '../src/function/scope-presence.ts';
 
 const miss = {
@@ -8,7 +9,10 @@ const miss = {
   replaces: null,
   entry: { kind: 'app-route', route: '/daily/[id]', pathname: '/daily/monday' },
 } as const;
-function grant(entryId: string, entrySuffixes?: string[]): StartAttemptResponse {
+function grant(
+  entryId: string,
+  entrySuffixes?: string[],
+): Extract<StartAttemptResponse, { kind: 'leased' }> {
   return {
     kind: 'leased',
     entryId,
@@ -161,7 +165,51 @@ describe('recent scope entries on GET misses', () => {
     expect(presence.absent('unseen', 5000)).toBe(true);
   });
 
-  it('falls back to normal reads once the scope fills the budget', () => {
+  it('retains grants made while a complete filter is in flight, until its original deadline', () => {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const presence = new ScopePresence();
+      const requested = presence.ask(miss);
+      const suffixes = Array.from({ length: 900 }, (_, i) => String(i).padStart(3, '0'));
+      const packed = entryFilter(suffixes.join(''));
+      expect(packed).toHaveLength(1536);
+      presence.note(grant('other'), undefined);
+      time.mockReturnValue(1000);
+      presence.note({ ...grant('first000'), entryFilter: packed }, requested);
+      expect(suffixes.some((id) => presence.absent(`existing-${id}`, 5000))).toBe(false);
+      expect(presence.absent('other', 5000)).toBe(false);
+      expect(presence.absent('fresh', 5000)).toBe(true);
+      expect(presence.absent('fresh', 5000)).toBe(false);
+      time.mockReturnValue(5000);
+      expect(presence.absent('late', 5000)).toBe(false);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('rejects a partial, ambiguous or unconfirmed filter', () => {
+    const filter = entryFilter('rst');
+    for (const answer of [
+      { ...grant('first'), entryFilter: filter.slice(1) },
+      { ...grant('first'), entryFilter: '?'.repeat(filter.length) },
+      { ...grant('first'), entryFilter: entryFilter('old') },
+      { ...grant('first', ['rst']), entryFilter: filter },
+    ]) {
+      const presence = new ScopePresence();
+      presence.note(answer, presence.ask(miss));
+      expect(presence.absent('fresh', 5000)).toBe(false);
+    }
+  });
+
+  it('stops trusting a filter when too many local requests have consumed absences', () => {
+    const presence = new ScopePresence();
+    presence.note({ ...grant('first'), entryFilter: entryFilter('rst') }, presence.ask(miss));
+    for (let i = 0; i < MAX_ENTRY_SUFFIXES; i += 1)
+      presence.absent(String(i).padStart(3, '0'), 5000);
+    expect(presence.absent('fresh', 5000)).toBe(false);
+  });
+
+  it('rejects a raw index that reaches its sentinel', () => {
     const presence = new ScopePresence();
     const requested = presence.ask(miss);
     const suffixes = Array.from({ length: MAX_ENTRY_SUFFIXES }, (_, n) =>

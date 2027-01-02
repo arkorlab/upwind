@@ -402,6 +402,11 @@ export const startAttemptResponseSchema = z.discriminatedUnion('kind', [
       .string()
       .max(MAX_ENTRY_SUFFIXES * ENTRY_SUFFIX_LENGTH)
       .optional(),
+    /** A complete index with possible collisions when the raw list would be longer. */
+    entryFilter: z
+      .string()
+      .length(MAX_ENTRY_SUFFIXES * ENTRY_SUFFIX_LENGTH)
+      .optional(),
     attemptId: z.string().min(1),
     entryId: z.string().min(1),
     fencingToken: z.number().int().positive(),

@@ -1,6 +1,7 @@
 import type * as Contract from '@stayingupwind/host/cache';
 import { ENTRY_SUFFIX_LENGTH, MAX_ENTRY_SUFFIXES } from '@stayingupwind/host/cache';
 
+import { entryFilter, MAX_INDEXED_ENTRIES } from '../entry-filter.ts';
 import { detailOf } from '../logger.ts';
 import {
   applyRecordArtifact,
@@ -48,7 +49,7 @@ function withPresence(sql: SqlStorage, grant: Grant, request: Contract.StartAtte
   )
     return grant;
   const scope = requireActiveScope(sql);
-  if (isRefusal(scope) || scope.entry_count >= MAX_ENTRY_SUFFIXES) return grant;
+  if (isRefusal(scope) || scope.entry_count >= MAX_INDEXED_ENTRIES) return grant;
   // The primary key covers this bounded scan. Return one fixed-width string,
   // even across the Durable Object boundary. The last row is a sentinel in
   // case the count lags behind the index.
@@ -57,16 +58,18 @@ function withPresence(sql: SqlStorage, grant: Grant, request: Contract.StartAtte
       `SELECT count(*) AS total, group_concat(substr(entry_id, ?), '') AS suffixes
        FROM (SELECT entry_id FROM entries ORDER BY entry_id LIMIT ?)`,
       -ENTRY_SUFFIX_LENGTH,
-      MAX_ENTRY_SUFFIXES,
+      MAX_INDEXED_ENTRIES,
     )
     .one();
   if (
     suffixes === null ||
-    total >= MAX_ENTRY_SUFFIXES ||
+    total >= MAX_INDEXED_ENTRIES ||
     suffixes.length !== total * ENTRY_SUFFIX_LENGTH
   )
     return grant;
-  return { ...grant, packedEntrySuffixes: suffixes };
+  return total < MAX_ENTRY_SUFFIXES
+    ? { ...grant, packedEntrySuffixes: suffixes }
+    : { ...grant, entryFilter: entryFilter(suffixes) };
 }
 
 /** The lease and the commit use the same mutation pipeline as any other regeneration.
