@@ -1,5 +1,7 @@
+import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { withOutcome } from '../src/answers.ts';
 import { RequestWrites } from '../src/cache/context.ts';
 import { bufferedGet, isBufferedGet } from '../src/held-end.ts';
 import { keepsItsLength } from '../src/kept-length.ts';
@@ -183,12 +185,23 @@ describe('a response ended after its request’s cache writes', () => {
     const updated = withHeadersChanged(answer, (headers) => {
       headers.set('x-nextjs-cache', 'MISS');
     });
-    const sent = await withWritesLanded(updated, writes);
+    const marked = withOutcome(updated, 'accepted');
+    expect(marked).toBe(updated);
+    expect(marked.headers.get(CACHE_OUTCOME_HEADER)).toBe('accepted');
+    expect(answer.headers.has(CACHE_OUTCOME_HEADER)).toBe(false);
+    const sent = await withWritesLanded(marked, writes);
     expect(sent.body).toBe(updated.body);
     expect(isBufferedGet(sent.body, length)).toBe(true);
     expect(isBufferedGet(sent.body, length - 1)).toBe(false);
     await expect(sent.json()).resolves.toStrictEqual(payload);
     await expect(writes.ended).resolves.toBeUndefined();
+  });
+
+  it('keeps the original headers on responses supplied by the handler', () => {
+    const original = Response.redirect('https://example.org/');
+    const marked = withOutcome(original, 'skipped');
+    expect(marked.headers.get(CACHE_OUTCOME_HEADER)).toBe('skipped');
+    expect(original.headers.has(CACHE_OUTCOME_HEADER)).toBe(false);
   });
 
   it('still waits for a separate data write at the end of a buffered GET', async () => {

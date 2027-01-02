@@ -99,6 +99,7 @@ const MINE = Symbol('the question is this isolate’s');
 const KEPT_AT_HEADER = 'x-arkor-kept-at';
 /** Where the scope stands as a copy says, read without its body. */
 const REVISION_HEADER = 'x-arkor-revision';
+const EMPTY_SIGNALS_HEADER = 'x-upwind-empty-signals';
 
 /** What a look at the scope needs: the isolate's memory and clock, the host, and `waitUntil`. */
 export interface ScopeLook {
@@ -287,6 +288,23 @@ async function readCopy(
     releaseStream(hit.body, 'a scope signal without its stamp, or too late to read');
     return undefined;
   }
+  // Hot scopes are checked four times a second. A scope with no
+  // invalidations can answer from the copy's headers alone. The same
+  // timestamp and refresh policy still govern the next authority read.
+  const empty = hit.headers.get(EMPTY_SIGNALS_HEADER);
+  if ((empty === 'announced' || empty === 'polled') && hit.headers.get(REVISION_HEADER) === '0') {
+    releaseStream(hit.body, 'a scope with no invalidations');
+    return {
+      signals: {
+        revision: 0,
+        invalidatedAt: null,
+        tags: [],
+        truncated: false,
+        announced: empty === 'announced',
+      },
+      keptAt,
+    };
+  }
   const body = await readBoundedBody(hit.body, {
     limit: MAX_COPY_BYTES,
     stallMs: left,
@@ -321,6 +339,16 @@ async function keepCopy(
       [REVISION_HEADER]: String(signals.revision),
     },
   });
+  // Older isolates still read the full JSON. Only mark an explicitly
+  // empty answer, never a truncated list or a revision with no recent tags.
+  if (
+    signals.revision === 0 &&
+    signals.invalidatedAt === null &&
+    !signals.truncated &&
+    signals.tags.length === 0
+  ) {
+    copy.headers.set(EMPTY_SIGNALS_HEADER, signals.announced ? 'announced' : 'polled');
+  }
   const key = signalKey(look.host, scopeId);
   const standing = await cache.match(key);
   releaseStream(standing?.body, 'a scope signal looked at for its revision');

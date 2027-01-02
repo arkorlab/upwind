@@ -114,14 +114,23 @@ function routeUrl(input: StaticRenderInput, pathname: string): URL {
 
 /** The request a static render is given: the pathname without visitor headers or query. */
 function staticRequest(input: StaticRenderInput): Request {
-  const route = input.kind === 'app-route';
   const pathname = input.renderPathname ?? input.pathname;
-  const url = route ? routeUrl(input, pathname) : new URL(pathname, input.request.url);
-  const headers = new Headers(STATIC_REQUEST_HEADERS);
   // A shared Route Handler has no application headers in its key. Its build
   // protocol fields come from this render alone, including on a native server
   // where the visitor's headers have not passed through the edge.
-  if (!route && input.allowHeader !== undefined) {
+  if (input.kind === 'app-route') {
+    const url = routeUrl(input, pathname);
+    return new Request(url, {
+      headers: {
+        ...STATIC_REQUEST_HEADERS,
+        host: url.host,
+        [INVOCATION_HEADER]: input.invocationId,
+      },
+    });
+  }
+  const url = new URL(pathname, input.request.url);
+  const headers = new Headers(STATIC_REQUEST_HEADERS);
+  if (input.allowHeader !== undefined) {
     for (const name of input.allowHeader) {
       const value = input.request.headers.get(name);
       if (value !== null) {
@@ -129,13 +138,13 @@ function staticRequest(input: StaticRenderInput): Request {
       }
     }
   }
-  const host = route ? url.host : input.request.headers.get('host');
+  const host = input.request.headers.get('host');
   if (host !== null) headers.set('host', host);
   headers.set(INVOCATION_HEADER, input.invocationId);
   // Pages get their revalidateReason from this header. A Route Handler
   // can copy request headers into its public response. Keep its refresh
   // instruction in the regeneration context instead.
-  if (!route && input.onDemandToken !== undefined) {
+  if (input.onDemandToken !== undefined) {
     headers.set(ON_DEMAND_HEADER, input.onDemandToken);
   }
   return new Request(url, { headers });

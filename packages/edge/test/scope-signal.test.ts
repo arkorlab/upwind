@@ -10,7 +10,7 @@ import {
   type TagDeltaEntry,
 } from '@stayingupwind/host/cache';
 import { env } from 'cloudflare:workers';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   condemnationOf,
@@ -205,6 +205,66 @@ describe('where a scope stands, as the edge comes to know it', () => {
   beforeEach(holdTime);
 
   afterEach(restore);
+
+  it.each([false, true])(
+    'reads an empty scope from headers and keeps its refresh schedule (announced=%s)',
+    async (announced) => {
+      const scopeId = scopeOfItsOwn();
+      const cache = `signals-${crypto.randomUUID()}`;
+      const empty = { ...UNMOVED, revision: 0, announced };
+      const answered = authority(() => empty);
+      const host = hostOf(cache, answered.source);
+      const behind: Promise<unknown>[] = [];
+      await look(runtimeOf(), host, scopeId, behind);
+      await Promise.all(behind);
+
+      const copies = await caches.open(cache);
+      const key = `https://cache.test.invalid/scope-signals/${scopeId}`;
+      const saved = await copies.match(key);
+      assert(saved !== undefined, 'the first isolate must keep its answer');
+      await expect(saved.json()).resolves.toStrictEqual(empty);
+
+      await vi.advanceTimersByTimeAsync(2 * SECOND);
+      const copy = await copies.match(key);
+      assert(copy !== undefined && copy.body !== null, 'older isolates still need the JSON');
+      const read = vi.spyOn(copy.body, 'getReader');
+      vi.spyOn(caches, 'open').mockResolvedValueOnce(copies);
+      vi.spyOn(copies, 'match').mockResolvedValueOnce(copy);
+      const other = runtimeOf();
+      await look(other, host, scopeId, behind);
+      await Promise.all(behind);
+      expect(read).not.toHaveBeenCalled();
+      expect(other.memory.scopes.get(scopeId)).toStrictEqual({
+        revision: 0,
+        invalidatedAt: null,
+        checkedAt: NOW + 2 * SECOND,
+      });
+      expect(answered.asked()).toBe(announced ? 1 : 2);
+    },
+  );
+
+  it('reads the invalidations from a later revision even with a leftover empty marker', async () => {
+    const scopeId = scopeOfItsOwn();
+    const cache = `signals-${crypto.randomUUID()}`;
+    const copies = await caches.open(cache);
+    const signals = { ...UNMOVED, revision: 7, invalidatedAt: NOW, tags: [tagged('news', 7, NOW)] };
+    await copies.put(
+      `https://cache.test.invalid/scope-signals/${scopeId}`,
+      Response.json(signals, {
+        headers: {
+          'cache-control': 'max-age=3600',
+          'x-arkor-kept-at': String(NOW),
+          'x-arkor-revision': '7',
+          'x-upwind-empty-signals': 'announced',
+        },
+      }),
+    );
+    const runtime = runtimeOf();
+    const answered = authority(() => UNMOVED);
+    await look(runtime, hostOf(cache, answered.source), scopeId);
+    expect(answered.asked()).toBe(0);
+    expect(runtime.memory.invalidations.of(scopeId)?.tags.get('news')).toBe(7);
+  });
 
   it.each([0, 1])(
     'refreshes a busy scope at revision %i once when the hold ends',

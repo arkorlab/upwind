@@ -5,7 +5,12 @@ import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { limitsOf, parseVars } from '../src/env.ts';
-import { applyHeartbeat, expireLeases, planStartAttempt } from '../src/scope/attempts.ts';
+import {
+  applyHeartbeat,
+  expireLeases,
+  planStartAttempt,
+  reservedBytes,
+} from '../src/scope/attempts.ts';
 import type { CacheScope } from '../src/scope/cache-scope.ts';
 import { type EventInput, NO_HISTORY, type ScopeHistory } from '../src/scope/history.ts';
 import { readRevision, writeMeta } from '../src/scope/state.ts';
@@ -147,6 +152,38 @@ describe('lease expiry pages', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('counts live reservations once without scanning completed uploads on every new GET', async () => {
+    const result = await inScope((fixture) => {
+      const { sql } = fixture;
+      addLeases(fixture, BACKLOG);
+      sql.exec(`UPDATE attempts SET status = 'committed', finished_at = ?`, NOW);
+      addLeases(fixture, 4, true);
+      sql.exec(
+        `INSERT INTO attempt_artifacts (attempt_id, sha256, role, byte_length, content_type,
+           encoding, storage_ref, uploaded_at)
+         SELECT attempt_id, CASE WHEN attempt_id IN ('att_live-0000', 'att_live-0001')
+           THEN 'shared' ELSE attempt_id END, 'body', 17, 'text/plain', 'identity', attempt_id, ?
+         FROM attempts`,
+        NOW,
+      );
+      const exec = sql.exec.bind(sql);
+      const reads: (() => number)[] = [];
+      const spy = vi.spyOn(sql, 'exec').mockImplementation((query: string, ...bindings) => {
+        const cursor = exec(query, ...(bindings as SqlStorageValue[]));
+        reads.push(() => cursor.rowsRead);
+        return cursor;
+      });
+      try {
+        const bytes = reservedBytes(sql, 'att_live-0002');
+        return { bytes, rows: reads.reduce((count, read) => count + read(), 0) };
+      } finally {
+        spy.mockRestore();
+      }
+    });
+    expect(result.bytes).toBe(34);
+    expect(result.rows).toBeLessThan(32);
   });
 
   it('expires only the requested holder before moving its fencing token and recording its final state', async () => {

@@ -14,7 +14,7 @@ import {
 import { servable } from './cache/servable.ts';
 import { foundDynamic } from './dynamic-misses.ts';
 import type { GenerationSource } from './generation-source.ts';
-import { bufferedGet } from './held-end.ts';
+import { bufferedGet, isBufferedGet } from './held-end.ts';
 import { type Withheld, withheldFrom } from './incoming.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -116,6 +116,12 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
 
 /** `response`, saying what came of the regeneration behind it (`CACHE_OUTCOME_HEADER`). */
 export function withOutcome(response: Response, outcome: string): Response {
+  // Each complete GET has a fresh, mutable response of its own (answerWith).
+  // Only its bytes are shared. Leave application and network responses alone.
+  if (isBufferedGet(response.body)) {
+    response.headers.set(CACHE_OUTCOME_HEADER, outcome);
+    return response;
+  }
   return withHeadersChanged(response, (headers) => {
     headers.set(CACHE_OUTCOME_HEADER, outcome);
   });
