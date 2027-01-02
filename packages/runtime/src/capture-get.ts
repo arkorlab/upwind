@@ -29,7 +29,8 @@ export type LocalGet = (request: Request, url: string) => LocalResponse;
  * a cookie, a dynamic response or the byte limit can end that read at any point.
  */
 export const captureGet: LocalGet = (request, url) => {
-  const headers = { host: new URL(request.url).host, ...Object.fromEntries(request.headers) };
+  const headers = Object.fromEntries(request.headers);
+  headers['host'] ??= new URL(request.url).host;
   const answer = Promise.withResolvers<Response>();
   let controller: ReadableStreamDefaultController<Uint8Array>;
   let paused = false;

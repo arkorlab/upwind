@@ -577,7 +577,8 @@ export function withScopeRevision(
         ? (known?.invalidatedAt ?? null)
         : Math.max(known?.invalidatedAt ?? 0, ...confirmed.map(({ observedAt }) => observedAt)),
   };
-  const headers = new Headers(request.headers);
-  headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));
-  return new Request(request, { headers });
+  // fetchUpstream owns the outgoing request. Set both the scope and
+  // the log correlation on it without another Request and abort chain.
+  request.headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));
+  return request;
 }

@@ -27,22 +27,31 @@ export function sharedFirstGet(runtime: CacheRuntime, own: Publishing): void {
   lastRead.set(own, now);
 }
 
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /** Called inside waitUntil, after the first visitor's complete body is ready. */
 export async function yieldFirstWrite(
   runtime: CacheRuntime,
   entryId: string,
   first: CompletedRender,
 ): Promise<void> {
-  const began = performance.now();
+  if (runtime.holdMs <= 0) return;
+  const cap = performance.now() + Math.min(MAX_YIELD_MS, runtime.holdMs);
+  // Workers freeze the clock between I/O events. A slow render could
+  // spend the whole handoff before the first write even yielded. Give
+  // delivery a turn before timing it, still under the original cap.
+  await pause(0);
+  const now = performance.now();
   const recent = recentlyShared.get(runtime);
-  const cap = began + Math.min(MAX_YIELD_MS, runtime.holdMs);
-  let until = began + (recent !== undefined && began - recent < RECENT_MS ? QUIET_MS : HANDOFF_MS);
+  let until = now + (recent !== undefined && now - recent < RECENT_MS ? QUIET_MS : HANDOFF_MS);
   for (;;) {
     const wait = Math.min(cap, until) - performance.now();
     if (wait <= 0) return;
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, wait);
-    });
+    await pause(wait);
     const own = runtime.publishing.get(entryId);
     if (own?.held !== first.held) return;
     const shared = lastRead.get(own);

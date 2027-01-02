@@ -380,12 +380,16 @@ function asWritten(response: Response, res: ServerResponse | undefined): Respons
   return coded ? sentAsEncoded(written) : written;
 }
 
+function requestPath(request: Request): string {
+  const { pathname, search } = new URL(request.url);
+  return pathname + search;
+}
+
 export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
-  const target = new URL(input.request.url);
   const upgrade = isWebSocketUpgrade(input.request) ? {} : undefined;
   const dispatch: Dispatch = {
     input,
-    url: input.url ?? `${target.pathname}${target.search}`,
+    url: input.url ?? requestPath(input.request),
     ...(upgrade !== undefined && { upgrade }),
   };
   // Only the runtime's synthetic static GET can use Next's own revalidation

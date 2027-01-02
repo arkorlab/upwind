@@ -1022,8 +1022,10 @@ describe('what the authority says moved in a scope', () => {
     await look(runtime, hostOf(`signals-${crypto.randomUUID()}`, answered.source), scopeId, behind);
     await Promise.all(behind);
 
-    const told = withScopeRevision(runtime, scopeId, new Request('https://app.test/'));
+    const upstream = new Request('https://app.test/');
+    const told = withScopeRevision(runtime, scopeId, upstream);
 
+    expect(told).toBe(upstream);
     expect(untold.headers.has(SCOPE_REVISION_HEADER)).toBe(false);
     expect(parseScopeRevision(told.headers.get(SCOPE_REVISION_HEADER))).toStrictEqual({
       revision: 7,

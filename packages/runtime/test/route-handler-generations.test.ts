@@ -1226,6 +1226,27 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a delivery turn before timing the first lease on a Worker', async () => {
+    const { cache, requestRoute, pending, authority } = deployment();
+    const lease = vi.spyOn(cache.host, 'startAttempt');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const first = await requestRoute(DAILY, '/daily/handoff');
+      await expect(first.json()).resolves.toMatchObject({ count: 1 });
+      expect(lease).not.toHaveBeenCalled();
+      // A Worker's clock can advance past the timer during a synchronous
+      // render. The first turn after it belongs to response delivery.
+      await vi.advanceTimersToNextTimerAsync();
+      expect(lease).not.toHaveBeenCalled();
+    } finally {
+      await vi.advanceTimersByTimeAsync(250);
+      vi.useRealTimers();
+    }
+    await Promise.all(pending);
+    expect(lease).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
   it('lets a cold follower check its own tags and bounds the delay even under sustained reads', async () => {
     const { cache, requestRoute, pending, authority } = deployment();
     const lease = vi.spyOn(cache.host, 'startAttempt');

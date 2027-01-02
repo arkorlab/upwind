@@ -637,8 +637,16 @@ function forwardedHeaders(input: PassthroughInput): Headers {
   );
 }
 
-async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
-  const client = new Request(input.request, {
+function clientForPassthrough(input: PassthroughInput, signal: AbortSignal): Request {
+  // A plain read has the visitor's own signal and no body to replace.
+  // buildPassthroughRequest creates a new request and already strips
+  // platform headers. Only middleware needs a cleaned request before it.
+  const direct =
+    input.middleware === undefined &&
+    input.observedBody === undefined &&
+    (input.request.method === 'GET' || input.request.method === 'HEAD');
+  if (direct) return input.request;
+  return new Request(input.request, {
     headers: stripEdgeHeaders(input.request.headers),
     // Dispatch starts synchronously below. Do not detach a request already aborted at entry.
     signal,
@@ -646,6 +654,10 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
     // runtime that keeps to the standard refuses the request without it.
     ...(input.observedBody !== undefined && { body: input.observedBody, duplex: 'half' }),
   });
+}
+
+async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
+  const client = clientForPassthrough(input, signal);
   const forwarded =
     input.middleware === undefined ? client : afterMiddleware(client, input.middleware);
   const originRequest = buildPassthroughRequest(

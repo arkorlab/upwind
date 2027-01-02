@@ -20,7 +20,11 @@ import {
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
-import { EDGE_DEBUG_HEADER, NEXT_RESUME_HEADER } from '@stayingupwind/core/request';
+import {
+  EDGE_DEBUG_HEADER,
+  NEXT_RESUME_HEADER,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -1000,6 +1004,56 @@ describe('passthrough before unused pointer reads', () => {
       await waitOnExecutionContext(ctx);
     }
   });
+
+  it.each(['GET', 'HEAD'])(
+    'forwards a plain %s once without changing the visitor request or losing cancellation',
+    async (method) => {
+      const controller = new AbortController();
+      const visitor = new Request('https://site.example/daily/new?view=text', {
+        method,
+        headers: {
+          cookie: 'selection=blue',
+          [VALIDATION_HEADER]: 'client',
+          [SCOPE_REVISION_HEADER]: 'client',
+        },
+        signal: controller.signal,
+      });
+      const sent: Request[] = [];
+      const runtime = standaloneRuntime(env, {
+        memory: createEdgeMemory(() => Date.now()),
+        dispatchApp: (_script, request) => {
+          sent.push(request);
+          return Promise.resolve(new Response(null));
+        },
+      });
+      takeInvalidation(runtime.memory, 'deployment', { value: 'daily', bound: '7' });
+      const response = await handlePassthrough({
+        request: visitor,
+        forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+        app: { scriptName: 'site', deploymentId: 'deployment' },
+        runtime,
+        host: standaloneHost(env),
+        reason: 'route-not-proved',
+      });
+      expect(response.status).toBe(200);
+      expect(sent).toHaveLength(1);
+      const forwarded = sent[0]!;
+      expect(forwarded).not.toBe(visitor);
+      expect({ method: forwarded.method, url: forwarded.url }).toStrictEqual({
+        method,
+        url: visitor.url,
+      });
+      expect({
+        cookie: forwarded.headers.get('cookie'),
+        validation: forwarded.headers.get(VALIDATION_HEADER),
+        scope: parseScopeRevision(forwarded.headers.get(SCOPE_REVISION_HEADER))?.revision,
+      }).toStrictEqual({ cookie: 'selection=blue', validation: null, scope: 7 });
+      expect(visitor.headers.get(VALIDATION_HEADER)).toBe('client');
+      expect(visitor.headers.get(SCOPE_REVISION_HEADER)).toBe('client');
+      controller.abort();
+      expect(forwarded.signal.aborted).toBe(true);
+    },
+  );
 
   it.each([true, false])(
     'preserves the rewritten GET with published placement=%s',
