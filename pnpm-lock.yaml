@@ -211,8 +211,8 @@ catalogs:
       specifier: 16.5.3
       version: 16.5.3
     '@oxc-project/types':
-      specifier: 0.161.0
-      version: 0.161.0
+      specifier: 0.165.1
+      version: 0.165.1
     '@sentry/core':
       specifier: 11.30.0
       version: 11.30.0
@@ -509,7 +509,7 @@ importers:
         version: 1.2.2
       '@oxc-project/types':
         specifier: 'catalog:'
-        version: 0.161.0
+        version: 0.165.1
       '@shikijs/engine-oniguruma':
         specifier: 'catalog:'
         version: 4.8.3
@@ -830,7 +830,7 @@ importers:
         version: 5.20261229.1
       '@oxc-project/types':
         specifier: 'catalog:'
-        version: 0.161.0
+        version: 0.165.1
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -2678,6 +2678,9 @@ packages:
 
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
+
+  '@oxc-project/types@0.165.1':
+    resolution: {integrity: sha512-u0KG+S/5poBpghyPpUabtuANE9DF0xrT60h5ouR2t9GwCHNz6JjBkrlO+/nzTuAlsMJlUysMBsWO3gGcyHGQyg==}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     resolution: {integrity: sha512-NjOpdsT7Wic2LA/TJC6MNVjeJ5CHMLs/NMczMfG8FGtaOcWQmQTdJnPD7NIa5KoO9dpGXC5lvDzOmEnPHtDqNQ==}
@@ -6427,6 +6430,8 @@ snapshots:
   '@oxc-project/types@0.162.0': {}
 
   '@oxc-project/types@0.164.0': {}
+
+  '@oxc-project/types@0.165.1': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     optional: true
