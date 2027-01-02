@@ -18,6 +18,7 @@ export { keepsSpelledLocales } from './spelled-locales.ts';
 export { registersHookAheadOfProxy } from './proxy.ts';
 export { revalidatesStaleUseCacheBehind } from './use-cache.ts';
 export {
+  CAPTURE_GET_SYMBOL,
   isWebSocketResponseBridgeSource,
   webSocketResponseBridge,
   WEBSOCKET_RESPONSE_SYMBOL,

@@ -4,11 +4,14 @@ import { dirname, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 import {
+  CAPTURE_GET_SYMBOL,
   isWebSocketResponseBridgeSource,
   webSocketResponseBridge,
   WEBSOCKET_RESPONSE_SYMBOL,
 } from '@stayingupwind/core/next';
 import { describe, expect, it, vi } from 'vitest';
+
+import { webSocketResponsePatch } from '../src/patches/websocket-response.ts';
 
 const require = createRequire(import.meta.url);
 const nextRoot = dirname(require.resolve('next/package.json'));
@@ -106,7 +109,13 @@ const MINIFIED_38 = {
 function serializer(root = nextRoot, reshape = (source: string): string => source): Send {
   const file = join(root, 'dist/server/send-response.js');
   const exports: { sendResponse?: Send } = {};
-  const rewritten = webSocketResponseBridge(reshape(readFileSync(file, 'utf8')));
+  const rewritten = webSocketResponsePatch.apply(reshape(readFileSync(file, 'utf8')), file, {
+    projectDir: '/project',
+    distDir: '/project/.next',
+    chunks: [],
+    instrumentation: undefined,
+    wasm: [],
+  });
   // eslint-disable-next-line sonarjs/code-eval -- Execute only the installed Next serializer after this package's checked build rewrite.
   runInNewContext(rewritten.contents, {
     exports,
@@ -162,6 +171,43 @@ describe('next WebSocket response transport', () => {
     },
   );
 
+  it.each(RELEASES)(
+    'hands a synthetic GET its body after $label has applied the response headers',
+    async ({ root, reshape }) => {
+      const end = vi.fn();
+      const headers = new Headers({ 'x-existing': 'routing' });
+      const captured = vi.fn(async (raw: Response) => {
+        expect(headers.get('x-existing')).toBe('routing');
+        expect(headers.get('x-handler')).toBe('yes');
+        expect(headers.getSetCookie()).toStrictEqual(['private=1']);
+        expect(headers.has('x-middleware-set-cookie')).toBe(false);
+        await expect(raw.text()).resolves.toBe('a,b');
+      });
+      const response = new Response('a,b', {
+        headers: {
+          'x-existing': 'handler',
+          'x-handler': 'yes',
+          'set-cookie': 'private=1',
+          'x-middleware-set-cookie': 'internal=1',
+        },
+      });
+      await serializer(root, reshape)(
+        { method: 'GET' },
+        {
+          originalResponse: { end, [Symbol.for(CAPTURE_GET_SYMBOL)]: captured },
+          getHeader: (name) => headers.get(name) ?? undefined,
+          hasHeader: (name) => headers.has(name),
+          appendHeader: (name, value) => {
+            headers.append(name, value);
+          },
+        },
+        response,
+      );
+      expect(captured).toHaveBeenCalledExactlyOnceWith(response);
+      expect(end).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps ordinary empty responses on Next’s original serializer', async () => {
     const end = vi.fn();
     const accepted = vi.fn();
@@ -180,6 +226,23 @@ describe('next WebSocket response transport', () => {
     expect(accepted).not.toHaveBeenCalled();
   });
 
+  it('keeps a GET that already wrote to Node on its original response', async () => {
+    const end = vi.fn();
+    const capture = vi.fn();
+    await serializer()(
+      { method: 'GET' },
+      {
+        originalResponse: { end, headersSent: true, [Symbol.for(CAPTURE_GET_SYMBOL)]: capture },
+        getHeader: vi.fn<NodeResponse['getHeader']>(),
+        hasHeader: vi.fn<NodeResponse['hasHeader']>(),
+        appendHeader: vi.fn<NodeResponse['appendHeader']>(),
+      },
+      new Response(null),
+    );
+    expect(end).toHaveBeenCalledExactlyOnceWith();
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('takes the canaries’ serializer minified, its declarations joined into one', () => {
     expect(webSocketResponseBridge(MINIFIED).edits).toBe(1);
   });
@@ -193,11 +256,19 @@ describe('next WebSocket response transport', () => {
       // The same names in the next function of the file, whose body is no answer of Next.js's.
       const next = 'function g(o){let c=o.body;return c}';
 
-      const { contents, edits } = webSocketResponseBridge(`${headers}${body}${next}`);
+      const source = `${headers}${body}${next}`;
+      const { contents, edits } = webSocketResponseBridge(source, { captureGet: true });
+      expect(
+        webSocketResponseBridge(source).contents.endsWith(`return send(r);}${body}${next}`),
+      ).toBe(true);
 
       expect(edits).toBe(1);
       expect(contents.startsWith(`${headers}if(r.status===101&&r.webSocket!=null){`)).toBe(true);
-      expect(contents.endsWith(`return send(r);}${body}${next}`)).toBe(true);
+      expect(contents).toContain('return send(r);}if(Object.hasOwn(t.originalResponse,');
+      const capture = `Symbol.for(${JSON.stringify(CAPTURE_GET_SYMBOL)})`;
+      expect(contents.endsWith(`return t.originalResponse[${capture}](r);${body}${next}`)).toBe(
+        true,
+      );
     },
   );
 

@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { CAPTURE_GET_SYMBOL } from '@stayingupwind/core/next';
 import { NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 import { createRequestResponseMocks } from 'next/dist/server/lib/mock-request.js';
 
@@ -21,6 +22,11 @@ export interface LocalResponse {
   readonly answer: Promise<Response>;
 }
 
+/** Owned by the bounded reader. Next can finish the response once it has read or released it. */
+export interface BodyRead {
+  done?: (kept: boolean) => void;
+}
+
 export type LocalGet = (request: Request, url: string) => LocalResponse;
 
 /**
@@ -28,7 +34,7 @@ export type LocalGet = (request: Request, url: string) => LocalResponse;
  * already made in memory. Only for a synthetic GET. Let the usual capture read the body:
  * a cookie, a dynamic response or the byte limit can end that read at any point.
  */
-export const captureGet: LocalGet = (request, url) => {
+export function captureGet(request: Request, url: string, read?: BodyRead): LocalResponse {
   // Next calls headers.hasOwnProperty on a normal object. Only an own
   // Host field may replace the URL's host on this synthetic request.
   const fields = Object.fromEntries(request.headers);
@@ -36,7 +42,7 @@ export const captureGet: LocalGet = (request, url) => {
     ? fields
     : { ...fields, host: new URL(request.url).host };
   const answer = Promise.withResolvers<Response>();
-  let controller: ReadableStreamDefaultController<Uint8Array>;
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let paused = false;
   let sent = false;
   let ended = false;
@@ -55,42 +61,45 @@ export const captureGet: LocalGet = (request, url) => {
   function write(chunk: Uint8Array | string): boolean {
     if (ended) return false;
     if (!respond()) return false;
-    if (NULL_BODY_STATUSES.has(res.statusCode)) return true;
+    if (controller === undefined) return true;
     controller.enqueue(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
     paused = (controller.desiredSize ?? 0) <= 0;
     return !paused;
   }
   // A chunk-count queue makes Next wait for drain after even a tiny JSON
   // response. Buffer at most one ordinary 16 KiB write before applying pressure.
-  const body = new ReadableStream<Uint8Array>(
-    {
-      start(stream) {
-        controller = stream;
+  function writtenBody(): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>(
+      {
+        start(stream) {
+          controller = stream;
+        },
+        pull() {
+          if (paused) {
+            paused = false;
+            res.emit('drain');
+          }
+        },
+        cancel() {
+          ended = true;
+          res.destroy();
+        },
       },
-      pull() {
-        if (paused) {
-          paused = false;
-          res.emit('drain');
-        }
-      },
-      cancel() {
-        ended = true;
-        res.destroy();
-      },
-    },
-    new ByteLengthQueuingStrategy({ highWaterMark: 16_384 }),
-  );
+      new ByteLengthQueuingStrategy({ highWaterMark: 16_384 }),
+    );
+  }
   const fail = (reason: unknown): void => {
     if (ended) return;
     ended = true;
     answer.reject(reason);
-    controller.error(reason);
+    controller?.error(reason);
   };
-  function respond(): boolean {
+  function respond(body?: ReadableStream<Uint8Array> | null): boolean {
     if (sent) return true;
     const { statusCode: status } = res;
     try {
-      const captured = new Response(NULL_BODY_STATUSES.has(status) ? null : body, {
+      const source = NULL_BODY_STATUSES.has(status) ? null : body;
+      const captured = new Response(source === undefined ? writtenBody() : source, {
         status,
         headers: res.headers,
       });
@@ -104,10 +113,28 @@ export const captureGet: LocalGet = (request, url) => {
       return false;
     }
   }
+  // sendResponse has merged headers but has not piped the Web body to Node yet.
+  // Hold Next's finish/close until the same reader that checks the size and cookies
+  // is done. Unpatched serializers and raw writes still use the paced writer above.
+  if (read !== undefined) {
+    Reflect.set(res, Symbol.for(CAPTURE_GET_SYMBOL), (raw: Response): Promise<void> => {
+      if (!respond(raw.body)) return Promise.resolve();
+      const delivered = Promise.withResolvers<undefined>();
+      read.done = (kept) => {
+        try {
+          if (kept) res.end();
+          else res.destroy();
+        } finally {
+          delivered.resolve(undefined);
+        }
+      };
+      return delivered.promise;
+    });
+  }
   res.once('finish', () => {
     if (ended || !respond()) return;
     ended = true;
-    controller.close();
+    controller?.close();
   });
   res.once('close', () => {
     if (!ended) fail(new Error('static GET ended before its body'));
@@ -127,4 +154,4 @@ export const captureGet: LocalGet = (request, url) => {
     res: response,
     answer: answer.promise,
   };
-};
+}

@@ -9,5 +9,6 @@ export const webSocketResponsePatch: Patch = {
     /(?:\/next\/dist\/(?:compiled\/next-server\/[\w-]+\.runtime\.prod|(?:esm\/)?server\/(?:send-response|route-modules\/app-route\/module))|\/server\/(?:chunks|app|pages)\/.+)\.js$/,
   marker: isWebSocketResponseBridgeSource,
   reaches: ['module', 'esm-module', 'server-runtime', 'build-output'],
-  apply: (source) => ({ ...webSocketResponseBridge(source), notes: [] }),
+  // The Function takes static GET bodies at the same point. Development only needs upgrades.
+  apply: (source) => ({ ...webSocketResponseBridge(source, { captureGet: true }), notes: [] }),
 };

@@ -1,6 +1,9 @@
 /** Shared by the Function build and the development loader; no transport runs at build time. */
 export const WEBSOCKET_RESPONSE_SYMBOL = 'upwind.websocket-response@1';
 
+/** An in-process render can take Next's merged response without a Node stream in between. */
+export const CAPTURE_GET_SYMBOL = 'upwind.capture-get@1';
+
 const COOKIE_MARK = 'No response is returned from route handler';
 const SEND_MARKS = ['x-middleware-set-cookie', 'proxy-authenticate', 'originalResponse'];
 /** Where the serializer copies the status over, the text straight off the response. */
@@ -116,12 +119,26 @@ export function isWebSocketResponseBridgeSource(source: string): boolean {
   return hasSend(source) || hasCookies(source);
 }
 
+/** Only a synthetic GET installs this method. A response already writing to Node must finish there. */
+function captureBody(node: string, response: string): string {
+  const key = `Symbol.for(${JSON.stringify(CAPTURE_GET_SYMBOL)})`;
+  const res = `${node}.originalResponse`;
+  return (
+    `if(Object.hasOwn(${res},${key})&&!${res}.headersSent&&!${res}.destroyed)` +
+    `return ${res}[${key}](${response});`
+  );
+}
+
 /**
  * Keep a native upgrade out of Node's HTTP serializer, after Next has merged response headers.
  * The callback belongs to this ServerResponse, so concurrent requests never share a handoff.
  * Cookie merging must keep the same socket before the response reaches that callback.
+ * A Function can also take a static GET here, leaving the earlier raw-body path intact.
  */
-export function webSocketResponseBridge(source: string): {
+export function webSocketResponseBridge(
+  source: string,
+  options?: { readonly captureGet: true },
+): {
   readonly contents: string;
   readonly edits: number;
 } {
@@ -133,11 +150,12 @@ export function webSocketResponseBridge(source: string): {
       throw new Error('websocket-response-bridge: unsupported Next response serializer');
     }
     for (const { index, node, response } of serializers.toReversed()) {
+      const get = options?.captureGet === true ? captureBody(node, response) : '';
       const handOff =
         `if(${response}.status===101&&${response}.webSocket!=null){` +
         `const send=${node}.originalResponse[Symbol.for(${JSON.stringify(WEBSOCKET_RESPONSE_SYMBOL)})];` +
         'if(typeof send!=="function")throw new Error("WebSocket responses require an upgrade transport");' +
-        `return send(${response});}`;
+        `return send(${response});}${get}`;
       contents = contents.slice(0, index) + handOff + contents.slice(index);
     }
     edits += serializers.length;

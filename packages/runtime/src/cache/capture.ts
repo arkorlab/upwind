@@ -237,7 +237,8 @@ export function needsLiveGet(headers: Headers): boolean {
 async function captureResponse(response: Response): Promise<CapturedRender | undefined> {
   const cacheControl = cacheLifetimeOf(response);
   if (cacheControl === undefined) {
-    await response.body?.cancel();
+    // A direct body can be application-owned and never acknowledge cancellation.
+    releaseStream(response.body, 'the render cannot be kept');
     return undefined;
   }
   const html =

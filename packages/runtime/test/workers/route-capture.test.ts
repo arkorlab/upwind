@@ -1,11 +1,13 @@
 import { once } from 'node:events';
 
+import { CAPTURE_GET_SYMBOL } from '@stayingupwind/core/next';
 import { assert, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../../src/app-module.ts';
 import { yieldFirstWrite } from '../../src/cache/first-lease.ts';
 import { HeldTags } from '../../src/cache/held-tags.ts';
 import { createCacheRuntime } from '../../src/cache/runtime.ts';
+import { renderStatically } from '../../src/cache/static-render.ts';
 import { captureGet } from '../../src/capture-get.ts';
 import { invokeNodeHandler } from '../../src/node-bridge.ts';
 
@@ -24,7 +26,114 @@ function render(handler: NodeHandler) {
   return { answer, pending };
 }
 
+async function routeGet(handler: NodeHandler) {
+  const pending: Promise<unknown>[] = [];
+  const result = await renderStatically({
+    request: new Request('https://visitor.test/daily/b'),
+    pathname: '/daily/b',
+    kind: 'app-route',
+    invocationId: 'synthetic',
+    handler,
+    waitUntil(work) {
+      pending.push(work);
+    },
+    run: (work) => work(),
+  });
+  await Promise.all(pending);
+  return result;
+}
+
+function sendBody(response: Parameters<NodeHandler>[1], raw: Response): Promise<void> {
+  const take = Reflect.get(response, Symbol.for(CAPTURE_GET_SYMBOL)) as
+    | ((body: Response) => Promise<void>)
+    | undefined;
+  assert.isDefined(take);
+  return take(raw);
+}
+
 describe('a synthetic GET inside a Worker', () => {
+  it('keeps the synthetic response open until its bounded reader reaches the last byte', async () => {
+    const finished = vi.fn();
+    const result = await routeGet(async (_req, res) => {
+      res.statusCode = 201;
+      res.setHeader('cache-control', 's-maxage=60');
+      res.setHeader('content-type', 'text/csv');
+      res.on('finish', finished);
+      let part = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          expect(finished).not.toHaveBeenCalled();
+          controller.enqueue(new TextEncoder().encode(part === 0 ? 'a,' : 'b'));
+          part += 1;
+          if (part === 2) controller.close();
+        },
+      });
+      await sendBody(res, new Response(stream));
+    });
+    expect(result.captured?.status).toBe(201);
+    expect(result.captured?.headers['content-type']).toBe('text/csv');
+    expect(new TextDecoder().decode(result.captured?.html)).toBe('a,b');
+    await vi.waitFor(() => {
+      expect(finished).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each(['set-cookie', 'content-encoding'])(
+    'releases the direct body on %s without waiting for its end',
+    async (field) => {
+      const cancel = vi.fn();
+      const closed = vi.fn();
+      const result = await routeGet(async (_req, res) => {
+        res.on('close', closed);
+        res.setHeader('cache-control', 's-maxage=60');
+        res.setHeader(field, field === 'set-cookie' ? 'private=1' : 'gzip');
+        await sendBody(res, new Response(new ReadableStream({ cancel })));
+      });
+      expect(result.privateRoute).toBe(true);
+      expect(result.captured).toBeUndefined();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(closed).toHaveBeenCalledTimes(1);
+      });
+    },
+  );
+
+  it('releases an uncacheable stream even when the writer never acknowledges cancellation', async () => {
+    const stopped = Promise.withResolvers<undefined>();
+    const cancel = vi.fn(() => stopped.promise);
+    try {
+      const result = await routeGet(async (_req, res) => {
+        res.setHeader('cache-control', 'private, no-store');
+        await sendBody(res, new Response(new ReadableStream({ cancel })));
+      });
+      expect(result.captured).toBeUndefined();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      stopped.resolve(undefined);
+    }
+  });
+
+  it('closes the synthetic response when its source fails after the first byte', async () => {
+    const closed = vi.fn();
+    const failed = routeGet(async (_req, res) => {
+      res.on('close', closed);
+      res.setHeader('cache-control', 's-maxage=60');
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Uint8Array.of(1));
+        },
+        pull(controller) {
+          controller.error(new Error('lost stream'));
+        },
+      });
+      await sendBody(res, new Response(body));
+    });
+    await expect(failed).rejects.toThrow('lost stream');
+    await vi.waitFor(() => {
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('retains Next request metadata, split body writes, and private response headers', async () => {
     const { answer, pending } = render(async (req, res, meta) => {
       expect(req.headers.host).toBe('localhost:3000');

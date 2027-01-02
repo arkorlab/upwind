@@ -1,7 +1,7 @@
 import type { RouteEntryKind } from '@stayingupwind/core/cache';
 
 import type { NodeHandler } from '../app-module.ts';
-import { captureGet } from '../capture-get.ts';
+import { type BodyRead, captureGet } from '../capture-get.ts';
 import { render404 } from '../error-pages.ts';
 import { invokeNodeHandler, type Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
@@ -144,6 +144,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     throw new Error('A static render needs an addressable request path');
   }
   const request = staticRequest(input);
+  const read: BodyRead = {};
   let answered: number | undefined;
   const invoke = async (meta: CaptureMeta): Promise<Response> => {
     // Only percent-sensitive App renders with configured rewrites supply this callback. It resolves
@@ -151,7 +152,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     const query = input.prepareQuery === undefined ? undefined : await input.prepareQuery(request);
     const response = await invokeNodeHandler({
       handler: input.handler,
-      captureGet: input.kind === 'app-route' ? captureGet : undefined,
+      captureGet: input.kind === 'app-route' ? (get, url) => captureGet(get, url, read) : undefined,
       request,
       url: staticUrl(input),
       requestMeta: {
@@ -171,10 +172,15 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     return response;
   };
   let privateRoute = false;
-  const captured = await renderCaptured(input.kind, invoke, () => {
-    privateRoute = true;
-  });
-  return { request, captured, answered, privateRoute };
+  let captured: CapturedRender | undefined;
+  try {
+    captured = await renderCaptured(input.kind, invoke, () => {
+      privateRoute = true;
+    });
+    return { request, captured, answered, privateRoute };
+  } finally {
+    read.done?.(captured !== undefined);
+  }
 }
 
 /**
