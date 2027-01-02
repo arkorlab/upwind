@@ -34,16 +34,21 @@ export class FirstBody {
     );
   }
 
-  #charge(size: number): void {
-    // A Worker can drop a request without settling its promises. Only sweep
-    // under pressure. A reader that resumes after losing its place must stop.
-    if (this.#full(size)) {
-      if (WORKER) {
-        const now = performance.now();
-        for (const other of budget.reads) {
-          if (other !== this && now - other.#changed >= LIFETIME_MS) other.release();
-        }
+  // A Worker may abandon a read between chunks. Release only if we can
+  // also drop the allocation here. Once read() returns, the publication
+  // owns the bytes, even after the offer to other visitors has expired.
+  #dropIdleReads(): void {
+    const now = performance.now();
+    for (const other of budget.reads) {
+      if (other !== this && other.#partial !== undefined && now - other.#changed >= LIFETIME_MS) {
+        other.release();
       }
+    }
+  }
+
+  #charge(size: number): void {
+    if (this.#full(size)) {
+      if (WORKER) this.#dropIdleReads();
       if (this.#full(size)) throw new FirstBodyFullError();
     }
     budget.bytes += size - this.#bytes;
@@ -86,8 +91,8 @@ export class FirstBody {
       for (;;) {
         const next = await reader.read();
         if (this.#closed) throw new FirstBodyFullError();
-        if (WORKER) this.#changed = performance.now();
         if (next.done) return this.#complete(this.#partial, size);
+        if (WORKER) this.#changed = performance.now();
         if (next.value.byteLength === 0) continue;
         const end = size + next.value.byteLength;
         if (end > limit) {
