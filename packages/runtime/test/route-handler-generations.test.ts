@@ -1226,7 +1226,7 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a delivery turn before timing the first lease on a Worker', async () => {
+  it('leaves a delivery turn before timing the first lease', async () => {
     const { cache, requestRoute, pending, authority } = deployment();
     const lease = vi.spyOn(cache.host, 'startAttempt');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -1652,15 +1652,37 @@ describe('static GET Route Handler generations', () => {
     await publish(FEED);
     await read(LIVE, '/live/next', NOW, { host: 'app.test' });
     const build = 'http://localhost:3000';
-    const seen = vi.mocked(invokeNodeHandler).mock.calls.map(([{ request, requestMeta }]) => {
-      const host = request.headers.get('host');
-      return [request.url, host, requestMeta['initURL']];
-    });
-    expect(seen).toStrictEqual([
+    expect(renderedAddresses()).toStrictEqual([
       [`${build}/daily/next`, 'localhost:3000', `${build}/daily/next`],
       [`${build}/feed`, 'localhost:3000', `${build}/feed`],
       ['https://app.test/live/next', 'app.test', 'https://app.test/live/next'],
     ]);
+  });
+
+  it('uses the trusted native origin for a fallback, its next read and a manual refresh', async () => {
+    const authority = fakeAuthority(SCOPE, { handsBackRecords: true });
+    const path = '/daily/next';
+    const first = deployment(authority);
+    const origin = 'https://published.test:8443';
+    Object.assign(first.cache, { fallbackOrigin: origin });
+    const body = await first.read(DAILY, path, NOW, { host: 'other.test' });
+    await expect(first.read(DAILY, path, NOW + 1)).resolves.toStrictEqual(body);
+    await first.publish(path, NOW + 2, true);
+    expect(authority.commits).toHaveLength(2);
+
+    // A second process uses the same cache directory and deployment id at another origin.
+    const second = deployment(authority);
+    const bound = 'http://127.0.0.1:4567';
+    Object.assign(second.cache, { fallbackOrigin: bound });
+    await second.publish(path, NOW + 3, true);
+    expect(authority.commits).toHaveLength(2);
+    await second.read(DAILY, path, NOW + 4);
+    expect(renderedAddresses()).toStrictEqual([
+      [`${origin}${path}`, 'published.test:8443', `${origin}${path}`],
+      [`${origin}${path}`, 'published.test:8443', `${origin}${path}`],
+      [`${bound}${path}`, '127.0.0.1:4567', `${bound}${path}`],
+    ]);
+    expect(authority.commits).toHaveLength(3);
   });
 
   it('recognizes an unchanged revision from the gateway as a standing GET without bytes', async () => {
@@ -1706,3 +1728,10 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 });
+
+function renderedAddresses() {
+  return vi.mocked(invokeNodeHandler).mock.calls.map(([{ request, requestMeta }]) => {
+    const host = request.headers.get('host');
+    return [request.url, host, requestMeta['initURL']];
+  });
+}

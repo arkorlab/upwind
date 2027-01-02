@@ -125,6 +125,8 @@ export interface GivenBack {
 }
 
 export interface CacheRuntime {
+  /** A native deployment's public origin or its listening address, never a visitor header. */
+  readonly fallbackOrigin?: string | undefined;
   readonly scopeId: string;
   readonly host: CacheHost;
   readonly tags: TagState;
@@ -333,6 +335,7 @@ export function createCacheRuntime(options: CacheRuntimeOptions): CacheRuntime |
   return {
     scopeId,
     host,
+    fallbackOrigin: Object.hasOwn(binding, 'fallbackOrigin') ? binding.fallbackOrigin : undefined,
     clockOf,
     nextVersion: options.nextVersion,
     tags: new TagState({

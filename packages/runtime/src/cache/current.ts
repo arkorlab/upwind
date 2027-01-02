@@ -9,6 +9,7 @@ import {
 } from '@stayingupwind/core/cache';
 import { withDeadline } from '@stayingupwind/core/util';
 
+import { entryMemoKey } from '../generation-source.ts';
 import { nowMs } from './clock.ts';
 import type { CacheRuntime, RecordRead } from './runtime.ts';
 import { servable } from './servable.ts';
@@ -412,7 +413,7 @@ export async function entryIdOf(
   runtime: CacheRuntime,
   descriptor: RouteEntryDescriptor,
 ): Promise<string> {
-  const key = JSON.stringify([descriptor.kind, descriptor.route, descriptor.pathname]);
+  const key = entryMemoKey(descriptor);
   const known = runtime.entryIds.get(key);
   if (known !== undefined) return known;
   const entryId =

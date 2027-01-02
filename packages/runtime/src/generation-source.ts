@@ -53,6 +53,17 @@ export function sameEntry(a: RouteEntryDescriptor | undefined, b: RouteEntryDesc
   return (
     a?.kind === b.kind &&
     a.route === b.route &&
+    a.fallbackOrigin === b.fallbackOrigin &&
     normalizeRoutePathname(a.pathname) === normalizeRoutePathname(b.pathname)
+  );
+}
+
+/** Mirror the origin partition in the local entry id memo. */
+export function entryMemoKey(descriptor: RouteEntryDescriptor): string {
+  const { kind, route, pathname, fallbackOrigin } = descriptor;
+  return JSON.stringify(
+    fallbackOrigin === undefined
+      ? [kind, route, pathname]
+      : [kind, route, pathname, fallbackOrigin],
   );
 }

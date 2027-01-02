@@ -248,10 +248,11 @@ function manualEntry(
   store: Store,
   pathname: string,
   onlyGenerated: boolean,
+  fallbackOrigin: string | undefined,
 ): { shell: Prerender; descriptor: RouteEntryDescriptor } | undefined {
   const shell = routeOf(store, pathname);
   if (shell !== undefined) {
-    const descriptor = descriptorFor(store, shell.route, pathname);
+    const descriptor = descriptorFor(store, shell.route, pathname, fallbackOrigin);
     if (descriptor.kind !== 'app-route') {
       return {
         shell,
@@ -298,7 +299,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const asked = publicPath(store.manifest.config.basePath, input.urlPath);
   const pathname = requestedPath(store, asked);
   const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
-  const selected = manualEntry(store, pathname, onlyGenerated);
+  const selected = manualEntry(store, pathname, onlyGenerated, runtime.fallbackOrigin);
   if (selected === undefined) return;
   const { shell, descriptor } = selected;
   await afterFirstGet(runtime, descriptor);

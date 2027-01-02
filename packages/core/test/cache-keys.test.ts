@@ -17,6 +17,7 @@ import {
   r2RecordPrefix,
   tagKindOf,
 } from '../src/cache/keys.ts';
+import { entryDescriptorSchema } from '../src/cache/schema.ts';
 import { compareCodeUnits } from '../src/util/bytes.ts';
 import { isId } from '../src/util/id.ts';
 
@@ -36,6 +37,21 @@ describe('entry keys', () => {
     );
     expect(canonicalEntryMaterial({ kind: 'app-page', route: '/', pathname: '/' })).toContain(
       '"pathname":"/"',
+    );
+  });
+
+  it('separates unbuilt Route Handler keys by render origin without changing the build key', async () => {
+    const entry = { kind: 'app-route' as const, route: '/daily/[id]', pathname: '/daily/a' };
+    const first = await deriveEntry(SCOPE, { ...entry, fallbackOrigin: 'https://a.test' });
+    const second = await deriveEntry(SCOPE, { ...entry, fallbackOrigin: 'https://b.test' });
+    const build = await deriveEntry(SCOPE, entry);
+    expect(new Set([build.entryId, first.entryId, second.entryId]).size).toBe(3);
+    expect(first.keyDescriptor).toStrictEqual(entry);
+    expect(
+      entryDescriptorSchema.parse({ ...entry, fallbackOrigin: 'https://a.test' }),
+    ).toStrictEqual(entry);
+    expect(canonicalEntryMaterial(entry)).toBe(
+      '{"keySchemaVersion":1,"kind":"app-route","pathname":"/daily/a","route":"/daily/[id]"}',
     );
   });
 

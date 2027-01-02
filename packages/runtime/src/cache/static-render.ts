@@ -35,9 +35,9 @@ const INVOCATION_HEADER = 'x-invocation-id';
  * reads `'stale'` however the regeneration came about.
  */
 const ON_DEMAND_HEADER = 'x-prerender-revalidate';
-// Next.js generates a static GET at this origin (export/routes/app-route.ts, cleanURL).
-// The shared entry is keyed by path and must not depend on the visitor's hostname.
-const ROUTE_ORIGIN = 'http://localhost:3000';
+// Next.js uses this origin during static export (export/routes/app-route.ts,
+// cleanURL). Native fallbacks have their own trusted origin in the cache key.
+const BUILD_ORIGIN = 'http://localhost:3000';
 
 /**
  * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
@@ -51,6 +51,8 @@ const HTTP_SERVER_ERROR = 500;
 
 /** What a static render renders, of which request, and in what context. */
 export interface StaticRenderInput extends StaticRouteParameters {
+  /** The native server's origin, only when the entry is partitioned by it. */
+  readonly fallbackOrigin?: string | undefined;
   /** The request that asked, for its host and the headers the render may see. */
   readonly request: Request;
   readonly handler: NodeHandler;
@@ -96,7 +98,8 @@ function staticUrl(input: StaticRenderInput): string {
 function staticRequest(input: StaticRenderInput): Request {
   const route = input.kind === 'app-route';
   const pathname = input.renderPathname ?? input.pathname;
-  const url = route ? new URL(`${ROUTE_ORIGIN}${pathname}`) : new URL(pathname, input.request.url);
+  const origin = input.fallbackOrigin ?? BUILD_ORIGIN;
+  const url = route ? new URL(`${origin}${pathname}`) : new URL(pathname, input.request.url);
   const headers = new Headers(STATIC_REQUEST_HEADERS);
   // A shared Route Handler has no application headers in its key. Its build
   // protocol fields come from this render alone, including on a native server
@@ -203,6 +206,9 @@ export async function renderForRegeneration(
     request: input.request,
     handler: input.handler,
     kind: target.descriptor.kind,
+    fallbackOrigin: Object.hasOwn(target.descriptor, 'fallbackOrigin')
+      ? input.runtime.fallbackOrigin
+      : undefined,
     pathname: target.descriptor.pathname,
     parameters: target.parameters,
     routeParams: target.routeParams,

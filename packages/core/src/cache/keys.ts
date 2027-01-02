@@ -105,12 +105,16 @@ export function normalizeRoutePathname(pathname: string): string {
 /** The versioned material an entry's digest is taken over; deterministic for equal descriptors. */
 export function canonicalEntryMaterial(descriptor: EntryDescriptor): string {
   if (isRouteDescriptor(descriptor)) {
-    return canonicalJson({
+    const route = {
       keySchemaVersion: KEY_SCHEMA_VERSION,
       kind: descriptor.kind,
       route: descriptor.route,
       pathname: normalizeRoutePathname(descriptor.pathname),
-    });
+    };
+    // A native cache directory can survive a change of public origin or port.
+    if (descriptor.kind === 'app-route' && Object.hasOwn(descriptor, 'fallbackOrigin'))
+      return canonicalJson({ ...route, fallbackOrigin: descriptor.fallbackOrigin });
+    return canonicalJson(route);
   }
   return canonicalJson({
     keySchemaVersion: KEY_SCHEMA_VERSION,

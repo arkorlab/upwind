@@ -107,12 +107,19 @@ function regenerable(descriptor: RouteEntryDescriptor, shell: Prerender | undefi
 }
 
 /** The kind of entry a route makes, from the entrypoint the build recorded for it. */
-export function descriptorFor(store: Store, route: string, pathname: string): RouteEntryDescriptor {
-  const entrypoint = entrypointKindOf(store, route);
-  if (entrypoint === 'pages') {
-    return { kind: 'pages', route, pathname };
-  }
-  return { kind: entrypoint === 'app-route' ? 'app-route' : 'app-page', route, pathname };
+export function descriptorFor(
+  store: Store,
+  route: string,
+  pathname: string,
+  fallbackOrigin?: string,
+): RouteEntryDescriptor {
+  const kind = entrypointKindOf(store, route);
+  if (kind !== 'app-route') return { kind: kind === 'pages' ? kind : 'app-page', route, pathname };
+  // Built GETs have a seed keyed at build time. A fallback is rendered by
+  // the running server, and must never reuse a different origin's render.
+  if (fallbackOrigin !== undefined && store.prerendersByPathname.get(pathname)?.body === undefined)
+    return { kind, route, pathname, fallbackOrigin };
+  return { kind, route, pathname };
 }
 
 /**
@@ -142,7 +149,7 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
   if (bypassesPrerender(store, input.request, shell) || variesOnQuery(shell, route, pathname)) {
     return undefined;
   }
-  const descriptor = descriptorFor(store, route, pathname);
+  const descriptor = descriptorFor(store, route, pathname, input.cache?.fallbackOrigin);
   return regenerable(descriptor, shell) ? { descriptor, handler } : undefined;
 }
 
@@ -358,7 +365,7 @@ function answerableEntry(input: RoutedInput, store: Store, source: GenerationSou
   ) {
     return;
   }
-  const descriptor = descriptorFor(store, source.route, source.pathname);
+  const descriptor = descriptorFor(store, source.route, source.pathname, runtime.fallbackOrigin);
   return regenerable(descriptor, shell) ? { runtime, descriptor } : undefined;
 }
 

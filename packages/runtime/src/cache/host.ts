@@ -528,6 +528,8 @@ export interface InvalidateOutcome {
 
 /** How a host is reached; the runtime holds one per isolate. */
 export interface CacheHostBinding {
+  /** Trusted native origin for unbuilt GETs, fixed before taking requests. */
+  readonly fallbackOrigin?: string | undefined;
   readonly host: CacheHost;
   /**
    * The scope an entry's id is derived within, so the same URL in two deployments is two
