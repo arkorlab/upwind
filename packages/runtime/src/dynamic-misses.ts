@@ -49,7 +49,10 @@ function missesOf(runtime: CacheRuntime): TtlCache<string, Miss> {
 
 /** An entry as a request names it: a pathname with a trailing slash names the one without. */
 function keyOf(descriptor: RouteEntryDescriptor): string {
-  return `${descriptor.route}|${normalizeRoutePathname(descriptor.pathname)}`;
+  const name = normalizeRoutePathname(descriptor.pathname);
+  return descriptor.fallbackOrigin === undefined
+    ? `${descriptor.route}|${name}`
+    : JSON.stringify([descriptor.route, name, descriptor.fallbackOrigin]);
 }
 
 /** Whether this isolate found the entry dynamic here at a miss lately (`DYNAMIC_MISS_MS`). */

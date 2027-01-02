@@ -19,7 +19,7 @@ import { withDeadline } from '@stayingupwind/core/util';
 
 import { forgetDynamic } from '../dynamic-misses.ts';
 import { nodeHandlerOf } from '../entries.ts';
-import { descriptorFor } from '../generations.ts';
+import { descriptorFor, usesLiveGet } from '../generation-source.ts';
 import { escapedNameOf } from '../name-spellings.ts';
 import { elsewhere } from '../placement.ts';
 import { staticRenderParameters } from '../route-parameters.ts';
@@ -34,7 +34,7 @@ import {
 import { nowMs } from './clock.ts';
 import { requestContext } from './context.ts';
 import { currentGeneration } from './current.ts';
-import { generationClassShell } from './generation-tags.ts';
+import { generationClassShell, liveGetTagOf } from './generation-tags.ts';
 import { invalidateNow } from './handlers.ts';
 import { publishingKeyOf } from './publishing.ts';
 import { regenerate } from './regenerate.ts';
@@ -52,6 +52,7 @@ import type { CacheRuntime } from './runtime.ts';
  *
  * Except for a page another app Function holds, in a build split across several: that one is
  * invalidated rather than rendered here, and is rendered by its own Function when next asked for.
+ * An unbuilt Route Handler with no public origin on Node also waits for its next live GET.
  * A page a reusable terminal shell stands for is regenerated as that shell, which its class shares;
  * an entry of the page's own, where it has one, is then invalidated by the page's tags.
  */
@@ -244,15 +245,20 @@ async function alreadyGenerated(
   return found.kind === 'generation';
 }
 
+interface ManualEntry {
+  readonly shell: Prerender;
+  readonly descriptor: RouteEntryDescriptor;
+}
+
 function manualEntry(
   store: Store,
   pathname: string,
   onlyGenerated: boolean,
-  fallbackOrigin: string | undefined,
-): { shell: Prerender; descriptor: RouteEntryDescriptor } | undefined {
+  input: { readonly request: Request; readonly cache: CacheRuntime },
+): ManualEntry | undefined {
   const shell = routeOf(store, pathname);
   if (shell !== undefined) {
-    const descriptor = descriptorFor(store, shell.route, pathname, fallbackOrigin);
+    const descriptor = descriptorFor(store, shell.route, pathname, input);
     if (descriptor.kind !== 'app-route') {
       return {
         shell,
@@ -289,6 +295,25 @@ async function afterFirstGet(
     await withDeadline(first.published, FIRST_GET_PUBLISH_MS, 'first GET publication');
 }
 
+/** A generated-only request can skip a path. A live origin can only invalidate it. */
+async function needsManualRender(
+  runtime: CacheRuntime,
+  waitUntil: (promise: Promise<unknown>) => void,
+  { descriptor, shell }: ManualEntry,
+  onlyGenerated: boolean,
+): Promise<boolean> {
+  await afterFirstGet(runtime, descriptor);
+  if (onlyGenerated && !(await alreadyGenerated(runtime, waitUntil, descriptor, shell)))
+    return false;
+  if (!usesLiveGet(descriptor)) return true;
+  // An API request does not establish a public origin for a different
+  // route. Retire the GET now. Its next live request supplies its own URL.
+  const { entryId } = await deriveEntry(runtime.scopeId, descriptor);
+  await invalidateNow(runtime, [liveGetTagOf(entryId)]);
+  forgetDynamic(runtime, descriptor);
+  return false;
+}
+
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
   const context = requestContext();
   if (context?.runtime === undefined) {
@@ -299,13 +324,16 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const asked = publicPath(store.manifest.config.basePath, input.urlPath);
   const pathname = requestedPath(store, asked);
   const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
-  const selected = manualEntry(store, pathname, onlyGenerated, runtime.fallbackOrigin);
-  if (selected === undefined) return;
-  const { shell, descriptor } = selected;
-  await afterFirstGet(runtime, descriptor);
-  if (onlyGenerated && !(await alreadyGenerated(runtime, context.waitUntil, descriptor, shell))) {
+  const selected = manualEntry(store, pathname, onlyGenerated, {
+    request: context.request,
+    cache: runtime,
+  });
+  if (
+    selected === undefined ||
+    !(await needsManualRender(runtime, context.waitUntil, selected, onlyGenerated))
+  )
     return;
-  }
+  const { shell, descriptor } = selected;
   // A page on the edge runtime has no generation to make: nothing here captures its render.
   const handler = await nodeHandlerOf(context.tables, descriptor.route);
   const shared = sharedPathname(store, shell) === descriptor.pathname;

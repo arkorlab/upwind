@@ -125,8 +125,8 @@ export interface GivenBack {
 }
 
 export interface CacheRuntime {
-  /** A native deployment's public origin or its listening address, never a visitor header. */
-  readonly fallbackOrigin?: string | undefined;
+  /** Native unbuilt GETs use the configured public origin, or the live GET only (null). */
+  readonly fallbackOrigin?: string | null | undefined;
   readonly scopeId: string;
   readonly host: CacheHost;
   readonly tags: TagState;

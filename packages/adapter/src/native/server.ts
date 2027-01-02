@@ -26,7 +26,7 @@ import {
 } from '../../../deploy/src/cache-seed.ts';
 import { drainNativeWork } from './drain.ts';
 import { nativeOrigin, nativeRequest, writeNativeResponse } from './http.ts';
-import { keepAliveTimeoutOf, listeningOn, renderOrigin } from './listening.ts';
+import { keepAliveTimeoutOf, listeningOn } from './listening.ts';
 import { logUncaughtErrors } from './uncaught.ts';
 
 const SHUTDOWN_MS = 30_000;
@@ -155,7 +155,9 @@ async function main(): Promise<void> {
   process.chdir(path.resolve(ROOT, manifest.projectDir));
   const tasks = new TaskGroup(report);
   const requests = new TaskGroup(report);
-  const binding = { ...cache.binding, fallbackOrigin: origin?.origin };
+  // Only an explicitly configured public origin can address a fallback
+  // independently of a visit. The listener may sit behind a reverse proxy.
+  const binding = { ...cache.binding, fallbackOrigin: origin?.origin ?? null };
   const env = { UPWIND_NODE_CACHE: binding };
   // Compressed as `next start` compresses, unless `next.config` sets `compress: false`.
   const answering = { compress: manifest.compress !== false, isBufferedGet };
@@ -238,10 +240,8 @@ async function main(): Promise<void> {
         server.off('error', reject);
         // Before any request is taken: the first render may already read the port.
         const address = server.address();
-        if (address !== null && typeof address !== 'string') {
+        if (address !== null && typeof address !== 'string')
           listening = listeningOn(address, process.env, origin);
-          binding.fallbackOrigin = renderOrigin(address, origin);
-        }
         // Not ahead of this: what fails a server that is still starting has to end it.
         logUncaughtErrors();
         resolve();

@@ -99,6 +99,8 @@ interface RegenerationTarget extends StaticRouteParameters {
   /** The already selected build's class/member classification; never part of the entry's key. */
   readonly isClass?: boolean | undefined;
   readonly reason: AttemptReason;
+  /** A live GET completing a manual refresh still joins a concurrent regeneration. */
+  readonly refreshRouteData?: boolean;
   /** The request headers Next.js lets the render see (`allowHeader`); none by default. */
   readonly allowHeader?: readonly string[] | undefined;
   readonly observation?: ServedObservation | undefined;

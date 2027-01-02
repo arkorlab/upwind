@@ -12,16 +12,6 @@ function urlOf(address: string, port: number): string {
 }
 
 /**
- * The one origin an unbuilt GET may use for its shared render. The listener's
- * actual port is available only after listen, especially with PORT=0.
- */
-export function renderOrigin(address: AddressInfo, publicOrigin?: URL): string {
-  if (publicOrigin !== undefined) return publicOrigin.origin;
-  const own = urlOf(LOOPBACK_OF.get(address.address) ?? address.address, address.port);
-  return URL.parse(own)?.origin ?? own;
-}
-
-/**
  * The server's own address once it listens: the URL it says it serves on, and the port it bound
  * written back to `PORT`, as `next start` writes it (`server/lib/start-server.js`). Asked for port
  * `0`, as `upwind start --port 0` asks, the system picks one; and the application's code that reads
@@ -44,7 +34,11 @@ export function listeningOn(
   publicOrigin?: URL,
 ): string {
   env['PORT'] = String(address.port);
-  if (publicOrigin === undefined) env['__NEXT_PRIVATE_ORIGIN'] = renderOrigin(address);
+  if (publicOrigin === undefined) {
+    const own = urlOf(LOOPBACK_OF.get(address.address) ?? address.address, address.port);
+    // Without the port 80 a URL leaves out, as the runtime reads the origin of each request.
+    env['__NEXT_PRIVATE_ORIGIN'] = URL.parse(own)?.origin ?? own;
+  }
   return urlOf(address.address, address.port);
 }
 

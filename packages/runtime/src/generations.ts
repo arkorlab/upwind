@@ -35,7 +35,7 @@ import {
 import type { NodeHandler } from './app-module.ts';
 import { nowMs } from './cache/clock.ts';
 import { type CurrentGeneration, type CurrentLookup, currentGeneration } from './cache/current.ts';
-import { generationClassShell } from './cache/generation-tags.ts';
+import { generationClassShell, needsRouteDataRefresh } from './cache/generation-tags.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce } from './cache/publishing.ts';
 import { catchUp, settledWithin } from './cache/pulls.ts';
@@ -54,7 +54,7 @@ import {
   renderRequest,
   type Wanted,
 } from './generation-answers.ts';
-import { type GenerationSource, sameEntry, wantOf } from './generation-source.ts';
+import { descriptorFor, type GenerationSource, sameEntry, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
 import { lateLookup, lateRoute, renderedForLateRecord } from './late-record.ts';
 import {
@@ -76,7 +76,7 @@ import { answerFromJob, holdFirstPublish, laterOf, publishOf } from './regenerat
 import { ROUTE_BODY, SEGMENT_PREFIX } from './representations.ts';
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender, type RoutedInput } from './serve.ts';
-import { entrypointKindOf, findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
+import { findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
 
 /**
  * The runtime cache's part in answering a request: a regeneration the edge asked for beside a
@@ -106,21 +106,7 @@ function regenerable(descriptor: RouteEntryDescriptor, shell: Prerender | undefi
   return descriptor.kind !== 'pages' || !isClassShell(descriptor.pathname, descriptor.route);
 }
 
-/** The kind of entry a route makes, from the entrypoint the build recorded for it. */
-export function descriptorFor(
-  store: Store,
-  route: string,
-  pathname: string,
-  fallbackOrigin?: string,
-): RouteEntryDescriptor {
-  const kind = entrypointKindOf(store, route);
-  if (kind !== 'app-route') return { kind: kind === 'pages' ? kind : 'app-page', route, pathname };
-  // Built GETs have a seed keyed at build time. A fallback is rendered by
-  // the running server, and must never reuse a different origin's render.
-  if (fallbackOrigin !== undefined && store.prerendersByPathname.get(pathname)?.body === undefined)
-    return { kind, route, pathname, fallbackOrigin };
-  return { kind, route, pathname };
-}
+export { descriptorFor } from './generation-source.ts';
 
 /**
  * The entry the edge names: the route header, and the entry the URL's pathname is answered from
@@ -149,7 +135,7 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
   if (bypassesPrerender(store, input.request, shell) || variesOnQuery(shell, route, pathname)) {
     return undefined;
   }
-  const descriptor = descriptorFor(store, route, pathname, input.cache?.fallbackOrigin);
+  const descriptor = descriptorFor(store, route, pathname, input);
   return regenerable(descriptor, shell) ? { descriptor, handler } : undefined;
 }
 
@@ -169,6 +155,7 @@ function runJob(
   job: Job,
   reason: AttemptReason,
   replaces?: string | null,
+  refreshRouteData = false,
 ): Promise<RegenerationOutcome> {
   const { input, store, target } = job;
   const { descriptor } = target;
@@ -185,6 +172,7 @@ function runJob(
       isClass: generationClassShell(descriptor, shell),
       reason,
       replaces,
+      refreshRouteData,
       allowHeader: shell?.allowHeader,
       observation: observationOf(input.request),
       dataPathname:
@@ -365,7 +353,7 @@ function answerableEntry(input: RoutedInput, store: Store, source: GenerationSou
   ) {
     return;
   }
-  const descriptor = descriptorFor(store, source.route, source.pathname, runtime.fallbackOrigin);
+  const descriptor = descriptorFor(store, source.route, source.pathname, input);
   return regenerable(descriptor, shell) ? { runtime, descriptor } : undefined;
 }
 
@@ -659,7 +647,8 @@ async function answerExpired(
       scheduleJob(job, 'expired', pack.header.generationId);
     });
   }
-  const outcome = await runJob(job, 'expired', pack.header.generationId);
+  const refresh = needsRouteDataRefresh(job.runtime, job.target.descriptor, current);
+  const outcome = await runJob(job, 'expired', pack.header.generationId, refresh);
   const later = laterOf(outcome);
   if (later !== undefined) {
     return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);

@@ -1,6 +1,39 @@
 import { normalizeRoutePathname, type RouteEntryDescriptor } from '@stayingupwind/core/cache';
 
 import type { Want } from './answers.ts';
+import type { RoutedInput } from './serve.ts';
+import { entrypointKindOf, type Store } from './store.ts';
+
+const LIVE_ORIGIN_PREFIX = 'live:';
+
+export function usesLiveGet(descriptor: RouteEntryDescriptor): boolean {
+  return (
+    Object.hasOwn(descriptor, 'fallbackOrigin') &&
+    descriptor.fallbackOrigin?.startsWith(LIVE_ORIGIN_PREFIX) === true
+  );
+}
+
+/** The kind of entry a route makes, from the entrypoint the build recorded for it. */
+export function descriptorFor(
+  store: Store,
+  route: string,
+  pathname: string,
+  input?: Pick<RoutedInput, 'cache' | 'request'>,
+): RouteEntryDescriptor {
+  const kind = entrypointKindOf(store, route);
+  if (kind !== 'app-route') return { kind: kind === 'pages' ? kind : 'app-page', route, pathname };
+  // Built GETs share a seed. For a native fallback, separate the configured
+  // public origin from each live origin, even across restarts with a new
+  // configuration. A live partition is a cache key only, never a render URL.
+  if (
+    input?.cache?.fallbackOrigin === undefined ||
+    store.prerendersByPathname.get(pathname)?.body !== undefined
+  )
+    return { kind, route, pathname };
+  const fallbackOrigin =
+    input.cache.fallbackOrigin ?? LIVE_ORIGIN_PREFIX + new URL(input.request.url).origin;
+  return { kind, route, pathname, fallbackOrigin };
+}
 
 export interface GenerationSource extends Want {
   readonly route: string;

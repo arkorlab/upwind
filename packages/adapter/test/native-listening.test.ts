@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import { describe, expect, it } from 'vitest';
 
-import { keepAliveTimeoutOf, listeningOn, renderOrigin } from '../src/native/listening.ts';
+import { keepAliveTimeoutOf, listeningOn } from '../src/native/listening.ts';
 
 /** A server listening as the native server listens: on the port asked for, on the given address. */
 async function listened(
@@ -43,15 +43,6 @@ describe('the native server once it listens', () => {
     } finally {
       await closed(server);
     }
-  });
-
-  it('prefers the configured public origin for renders and otherwise uses the bound port', () => {
-    const address = { address: '0.0.0.0', family: 'IPv4', port: 43_321 };
-    expect(renderOrigin(address, new URL('https://example.test:8443'))).toBe(
-      'https://example.test:8443',
-    );
-    expect(renderOrigin(address)).toBe('http://127.0.0.1:43321');
-    expect(renderOrigin({ address: '::', family: 'IPv6', port: 80 })).toBe('http://[::1]');
   });
 
   it('keeps a port asked for by number, and brackets an IPv6 address', () => {

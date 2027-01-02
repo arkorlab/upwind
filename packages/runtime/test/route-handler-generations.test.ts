@@ -72,7 +72,7 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     );
   });
   function requestRoute(route: string, pathname: string, now = NOW, init: RequestInit = {}) {
-    const request = new Request(`https://app.test${pathname}`, init);
+    const request = new Request(new URL(pathname, 'https://app.test'), init);
     const context = requestContextFor({
       request,
       tables: { ...tables, waitUntil },
@@ -1799,6 +1799,136 @@ describe('static GET Route Handler generations', () => {
       expect(authority.commits).toHaveLength(1);
     },
   );
+
+  it('keeps unconfigured native GETs on the live URL and isolates their origins', async () => {
+    const { cache, read, authority } = deployment();
+    Object.assign(cache, { fallbackOrigin: null });
+    const path = '/daily/next';
+    const a = 'https://one.test:8443';
+    const b = 'http://two.test';
+    const first = await read(DAILY, `${a}${path}?view=small`, NOW, {
+      host: 'elsewhere.test',
+      'x-forwarded-host': 'elsewhere.test',
+    });
+    const second = await read(DAILY, b + path, NOW + 1);
+    expect(first).not.toStrictEqual(second);
+    await expect(read(DAILY, a + path, NOW + 2)).resolves.toStrictEqual(first);
+    await expect(read(DAILY, b + path, NOW + 3)).resolves.toStrictEqual(second);
+    expect(renderedAddresses()).toStrictEqual([
+      [a + path, 'one.test:8443', a + path],
+      [b + path, 'two.test', b + path],
+    ]);
+    expect(authority.commits).toHaveLength(2);
+  });
+
+  it('invalidates an unconfigured native fallback without using the API request to choose its URL', async () => {
+    const { cache, authority, publish, read } = deployment();
+    Object.assign(cache, { fallbackOrigin: null });
+    const path = '/daily/next';
+    await publish(path, NOW, true);
+    expect(authority.invalidations).toHaveLength(0);
+    const other = `https://elsewhere.test${path}`;
+    const fromOther = await read(DAILY, other, NOW + 1);
+    const first = await read(DAILY, path, NOW + 1);
+    await publish(path, NOW + 2, true);
+    expect(authority.invalidations).toHaveLength(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+    const after = await read(DAILY, path, NOW + 3);
+    expect(after).not.toStrictEqual(first);
+    await expect(read(DAILY, path, NOW + 4)).resolves.toStrictEqual(after);
+    await expect(read(DAILY, other, NOW + 4)).resolves.toStrictEqual(fromOther);
+    await publish('/daily/other', NOW + 5);
+    expect(authority.commits).toHaveLength(3);
+    const here = `https://app.test${path}`;
+    expect(renderedAddresses()).toStrictEqual([
+      [other, 'elsewhere.test', other],
+      [here, 'app.test', here],
+      [here, 'app.test', here],
+    ]);
+  });
+
+  it('refreshes cached data on the live GET after an unconfigured native revalidation', async () => {
+    const { cache, publish, read } = deployment();
+    Object.assign(cache, { fallbackOrigin: null });
+    const kinds: (string | undefined)[] = [];
+    vi.mocked(invokeNodeHandler).mockImplementation(({ run }) => {
+      assert.isDefined(run);
+      return run(() => {
+        kinds.push(currentRegeneration()?.kind);
+        return Promise.resolve(
+          Response.json({ count: kinds.length }, { headers: { 'cache-control': 's-maxage=60' } }),
+        );
+      });
+    });
+    const path = '/daily/next';
+    await read(DAILY, path);
+    await publish(path, NOW + 1);
+    expect(kinds).toStrictEqual(['regeneration']);
+    const refreshed = await read(DAILY, path, NOW + 2);
+    await expect(read(DAILY, path, NOW + 3)).resolves.toStrictEqual(refreshed);
+    expect(kinds).toStrictEqual(['regeneration', 'on-demand-route']);
+  });
+
+  it('reuses the refreshed live native fallback while the new record is still committing', async () => {
+    const { cache, publish, read, requestRoute, pending } = deployment();
+    Object.assign(cache, { fallbackOrigin: null });
+    const path = '/daily/next';
+    await read(DAILY, path);
+    await publish(path, NOW + 1);
+    const committing = Promise.withResolvers<true>();
+    const release = Promise.withResolvers<true>();
+    const commit = cache.host.commit.bind(cache.host);
+    vi.spyOn(cache.host, 'commit').mockImplementationOnce(async (...args) => {
+      committing.resolve(true);
+      await release.promise;
+      return commit(...args);
+    });
+    try {
+      const refreshed = await requestRoute(DAILY, path, NOW + 2);
+      await expect(refreshed.json()).resolves.toStrictEqual({ path, count: 2 });
+      await committing.promise;
+      const next = await requestRoute(DAILY, path, NOW + 3);
+      await expect(next.json()).resolves.toStrictEqual({ path, count: 2 });
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+    } finally {
+      release.resolve(true);
+      await Promise.all(pending);
+    }
+  });
+
+  it('never reads a live native fallback from the configured public origin partition', async () => {
+    const authority = fakeAuthority(SCOPE, { handsBackRecords: true });
+    const path = '/daily/next';
+    const configured = deployment(authority);
+    Object.assign(configured.cache, { fallbackOrigin: 'https://app.test' });
+    await configured.read(DAILY, path);
+    const live = deployment(authority);
+    Object.assign(live.cache, { fallbackOrigin: null });
+    await live.read(DAILY, path, NOW + 1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+    expect(authority.commits).toHaveLength(2);
+  });
+
+  it('remembers a private unconfigured native GET only on the origin that returned it', async () => {
+    const { cache, read, authority } = deployment();
+    Object.assign(cache, { fallbackOrigin: null });
+    vi.mocked(invokeNodeHandler).mockImplementation(({ request }) => {
+      const host = new URL(request.url).host;
+      const headers = new Headers({ 'cache-control': 's-maxage=3600' });
+      if (host === 'private.test') headers.set('set-cookie', 'lang=ja; Path=/');
+      return Promise.resolve(Response.json({ host }, { headers }));
+    });
+    const path = '/daily/next';
+    const a = `https://private.test${path}`;
+    const b = `https://public.test${path}`;
+    await expect(read(DAILY, a)).resolves.toStrictEqual({ host: 'private.test' });
+    const shared = await read(DAILY, b, NOW + 1);
+    expect(shared).toStrictEqual({ host: 'public.test' });
+    await expect(read(DAILY, b, NOW + 2)).resolves.toStrictEqual(shared);
+    await expect(read(DAILY, a, NOW + 3)).resolves.toStrictEqual({ host: 'private.test' });
+    expect(authority.commits).toHaveLength(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(4);
+  });
 });
 
 function renderedAddresses() {

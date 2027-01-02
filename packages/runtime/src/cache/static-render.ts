@@ -37,7 +37,7 @@ const INVOCATION_HEADER = 'x-invocation-id';
  */
 const ON_DEMAND_HEADER = 'x-prerender-revalidate';
 // Next.js uses this origin during static export (export/routes/app-route.ts,
-// cleanURL). Native fallbacks have their own trusted origin in the cache key.
+// cleanURL). Native fallbacks use their own origin partition.
 const BUILD_ORIGIN = 'http://localhost:3000';
 
 /**
@@ -52,8 +52,8 @@ const HTTP_SERVER_ERROR = 500;
 
 /** What a static render renders, of which request, and in what context. */
 export interface StaticRenderInput extends StaticRouteParameters {
-  /** The native server's origin, only when the entry is partitioned by it. */
-  readonly fallbackOrigin?: string | undefined;
+  /** A configured native origin or a live GET (null), only for unbuilt native entries. */
+  readonly fallbackOrigin?: string | null | undefined;
   /** The request that asked, for its host and the headers the render may see. */
   readonly request: Request;
   readonly handler: NodeHandler;
@@ -96,12 +96,27 @@ function staticUrl(input: StaticRenderInput): string {
     : `${pathname}?${new URLSearchParams(parameters).toString()}`;
 }
 
-/** The request a static render is given: the pathname, and nothing of the visitor's. */
+/**
+ * Use the URL the native server gave the live GET. A local listener can sit
+ * behind a proxy. Substituting its address would bypass that proxy.
+ */
+function routeUrl(input: StaticRenderInput, pathname: string): URL {
+  if (input.fallbackOrigin !== null) {
+    const origin = input.fallbackOrigin ?? BUILD_ORIGIN;
+    return new URL(`${origin}${pathname}`);
+  }
+  if (input.request.method !== 'GET') throw new Error('A native fallback needs its live GET');
+  const url = new URL(input.request.url);
+  url.pathname = pathname;
+  url.search = '';
+  return url;
+}
+
+/** The request a static render is given: the pathname without visitor headers or query. */
 function staticRequest(input: StaticRenderInput): Request {
   const route = input.kind === 'app-route';
   const pathname = input.renderPathname ?? input.pathname;
-  const origin = input.fallbackOrigin ?? BUILD_ORIGIN;
-  const url = route ? new URL(`${origin}${pathname}`) : new URL(pathname, input.request.url);
+  const url = route ? routeUrl(input, pathname) : new URL(pathname, input.request.url);
   const headers = new Headers(STATIC_REQUEST_HEADERS);
   // A shared Route Handler has no application headers in its key. Its build
   // protocol fields come from this render alone, including on a native server
@@ -215,7 +230,8 @@ export async function renderForRegeneration(
 ): Promise<StaticRender | 'private-route' | undefined> {
   const { target } = input;
   const onDemand = ON_DEMAND_REASONS.has(target.reason);
-  const refreshRoute = onDemand && target.descriptor.kind === 'app-route';
+  const refreshRoute =
+    target.descriptor.kind === 'app-route' && (onDemand || target.refreshRouteData === true);
   const { request, captured, answered, privateRoute } = await renderStatically({
     request: input.request,
     handler: input.handler,
