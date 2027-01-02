@@ -1,5 +1,6 @@
 import { nowMs } from './clock.ts';
 import { currentGenerationAfterResponse, freshHeldGeneration } from './current.ts';
+import { FirstBody, FirstBodyFullError } from './first-body.ts';
 import { yieldFirstWrite } from './first-lease.ts';
 import { HeldTags } from './held-tags.ts';
 import {
@@ -71,7 +72,10 @@ async function leaseFirst(
   }
 }
 
-async function publishFirst(leasing: Promise<RegenerationOutcome>): Promise<PublishOutcome> {
+async function publishFirst(
+  leasing: Promise<RegenerationOutcome>,
+  body: FirstBody,
+): Promise<PublishOutcome> {
   try {
     const outcome = await leasing;
     if (outcome.kind === 'accepted') return await outcome.published;
@@ -79,6 +83,9 @@ async function publishFirst(leasing: Promise<RegenerationOutcome>): Promise<Publ
     return { kind: 'refused', reason: outcome.kind };
   } catch (error) {
     return { kind: 'failed', error: String(error) };
+  } finally {
+    // A publication still holds its render after eviction from runtime.publishing.
+    body.release();
   }
 }
 
@@ -92,70 +99,79 @@ async function publishFirst(leasing: Promise<RegenerationOutcome>): Promise<Publ
 export async function firstRoute(
   input: RegenerationInput,
   entryId: string | undefined,
-  capture: (held: HeldTags) => Promise<StaticRender | 'private-route' | undefined>,
+  capture: (held: HeldTags, body: FirstBody) => Promise<StaticRender | 'private-route' | undefined>,
   start: Start,
 ): Promise<RegenerationOutcome> {
-  const held = new HeldTags();
-  const began = performance.now();
-  const observedAt = nowMs();
-  const observedTagRevision = input.runtime.tags.revision;
-  const observedLosses = input.runtime.tags.losses.count;
-  let render: StaticRender | 'private-route' | undefined;
+  const body = new FirstBody();
+  let publishing = false;
   try {
-    render = await capture(held);
-  } catch (error) {
-    return { kind: 'failed', render: undefined, error: String(error) };
-  } finally {
-    held.close();
-  }
-  // A live-only GET needs the visitor's request even if a concurrent GET published.
-  if (render === 'private-route') return { kind: 'skipped', render: undefined, privateRoute: true };
-  // Another request can win while the handler is reading its data. Prefer that answer before
-  // sending any bytes. A remote-only winner can surface later in the lease response, when it
-  // is too late to switch bodies. Waiting for that response would gate every miss on the region.
-  const { runtime } = input;
-  const current = entryId === undefined ? undefined : freshHeldGeneration(runtime, entryId);
-  if (current !== undefined) return { kind: 'superseded', current };
-  // A committed GET too large to travel back can still be here under the publish budget.
-  const winner = answeringAtOnce(runtime, input.target.reason, entryId);
-  if (winner !== undefined)
-    return { kind: 'busy', publishing: winner.render, published: winner.published };
-  if (render === undefined) return { kind: 'skipped', render };
-  if (render.status >= SERVER_ERROR) {
-    return {
-      kind: 'failed',
+    const held = new HeldTags();
+    const began = performance.now();
+    const observedAt = nowMs();
+    const observedTagRevision = input.runtime.tags.revision;
+    const observedLosses = input.runtime.tags.losses.count;
+    let render: StaticRender | 'private-route' | undefined;
+    try {
+      render = await capture(held, body);
+    } catch (error) {
+      if (error instanceof FirstBodyFullError) return { kind: 'refused', reason: error.message };
+      return { kind: 'failed', render: undefined, error: String(error) };
+    } finally {
+      held.close();
+    }
+    // A live-only GET needs the visitor's request even if a concurrent GET published.
+    if (render === 'private-route')
+      return { kind: 'skipped', render: undefined, privateRoute: true };
+    // Another request can win while the handler is reading its data. Prefer that answer before
+    // sending any bytes. A remote-only winner can surface later in the lease response, when it
+    // is too late to switch bodies. Waiting for that response would gate every miss on the region.
+    const { runtime } = input;
+    const current = entryId === undefined ? undefined : freshHeldGeneration(runtime, entryId);
+    if (current !== undefined) return { kind: 'superseded', current };
+    // A committed GET too large to travel back can still be here under the publish budget.
+    const winner = answeringAtOnce(runtime, input.target.reason, entryId);
+    if (winner !== undefined)
+      return { kind: 'busy', publishing: winner.render, published: winner.published };
+    if (render === undefined) return { kind: 'skipped', render };
+    if (render.status >= SERVER_ERROR) {
+      return {
+        kind: 'failed',
+        render,
+        renderFailed: true,
+        error: `GET returned ${String(render.status)}`,
+      };
+    }
+    const first = {
       render,
-      renderFailed: true,
-      error: `GET returned ${String(render.status)}`,
+      observedTagRevision,
+      observedLosses,
+      observedAt,
+      held,
+      began,
+      at: nowMs(),
     };
+    const leasing = leaseFirst(input, start, first, entryId);
+    const completion = publishFirst(leasing, body);
+    publishing = true;
+    // A second visitor may have read the whole response before the lease or tag pull arrives.
+    // Track the pending lease even then. Only a current view can let the render answer another
+    // miss (answeringAtOnce). An unfinished lookup has not established a miss yet.
+    const published =
+      entryId !== undefined &&
+      input.pendingGet === undefined &&
+      runtime.publishing.get(entryId) === undefined
+        ? answeringUntilSettled(input, undefined, first, {
+            key: entryId,
+            renderedBeforePull: true,
+            leasing,
+            published: completion,
+          })
+        : completion;
+    input.waitUntil(published);
+    return { kind: 'accepted', render, published };
+  } finally {
+    if (!publishing) body.release();
   }
-  const first = {
-    render,
-    observedTagRevision,
-    observedLosses,
-    observedAt,
-    held,
-    began,
-    at: nowMs(),
-  };
-  const leasing = leaseFirst(input, start, first, entryId);
-  const completion = publishFirst(leasing);
-  // A second visitor may have read the whole response before the lease or tag pull arrives.
-  // Track the pending lease even then. Only a current view can let the render answer another
-  // miss (answeringAtOnce). An unfinished lookup has not established a miss yet.
-  const published =
-    entryId !== undefined &&
-    input.pendingGet === undefined &&
-    runtime.publishing.get(entryId) === undefined
-      ? answeringUntilSettled(input, undefined, first, {
-          key: entryId,
-          renderedBeforePull: true,
-          leasing,
-          published: completion,
-        })
-      : completion;
-  input.waitUntil(published);
-  return { kind: 'accepted', render, published };
 }
 
 /** A lease decision ends the overlap. Only a granted lease can offer the render from here on. */

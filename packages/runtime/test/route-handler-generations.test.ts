@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-import { deriveEntry } from '@stayingupwind/core/cache';
+import { deriveEntry, MAX_PACK_BYTES } from '@stayingupwind/core/cache';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
@@ -1727,6 +1727,78 @@ describe('static GET Route Handler generations', () => {
     await expect(read(route, path, NOW + 1000)).resolves.toStrictEqual({ path, count: 1 });
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['reading', 'publishing'])(
+    'streams another ID without waiting or publishing when the first body fills the budget while %s',
+    async (stage) => {
+      const { cache, requestRoute, read, authority, pending } = deployment();
+      const gate = Promise.withResolvers<undefined>();
+      const entered = Promise.withResolvers<true>();
+      const headers = { 'cache-control': 's-maxage=3600' };
+      const part = new Uint8Array(MAX_PACK_BYTES / 2 + 1);
+      const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async () => {
+        if (stage === 'publishing') {
+          entered.resolve(true);
+          await gate.promise;
+        }
+        return { kind: 'busy' };
+      });
+      let offered = false;
+      const first = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            if (!offered) {
+              offered = true;
+              controller.enqueue(part);
+              return;
+            }
+            if (stage === 'reading') {
+              entered.resolve(true);
+              await gate.promise;
+            }
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const cancel = vi.fn(() => gate.promise);
+      const second = new ReadableStream<Uint8Array>(
+        {
+          start(controller) {
+            controller.enqueue(part);
+          },
+          pull(controller) {
+            controller.close();
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      );
+      vi.mocked(invokeNodeHandler)
+        .mockResolvedValueOnce(new Response(first, { headers }))
+        .mockResolvedValueOnce(new Response(second, { headers }))
+        .mockResolvedValueOnce(new Response('streamed', { headers }));
+      const reading = requestRoute(DAILY, '/daily/large-first');
+      const path = '/daily/large-second';
+      try {
+        await entered.promise;
+        const answer = await requestRoute(DAILY, path);
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(answer.headers.get('cache-control')).toContain('no-store');
+        await expect(answer.text()).resolves.toBe('streamed');
+        expect(lease).toHaveBeenCalledTimes(stage === 'reading' ? 0 : 1);
+      } finally {
+        gate.resolve(undefined);
+        await (await reading).body?.cancel();
+        await Promise.all(pending);
+      }
+      expect(authority.commits).toHaveLength(0);
+      // Pressure was local to those requests. Never record this as a dynamic route.
+      const retried = await read(DAILY, path);
+      await expect(read(DAILY, path, NOW + 1000)).resolves.toStrictEqual(retried);
+      expect(authority.commits).toHaveLength(1);
+    },
+  );
 });
 
 function renderedAddresses() {

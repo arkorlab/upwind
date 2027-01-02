@@ -9,6 +9,7 @@ import { releaseStream } from '@stayingupwind/core/util';
 
 import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
+import type { FirstBody } from './first-body.ts';
 
 /**
  * What a static render produced, kept for the cache. An App Router page is taken off the
@@ -234,15 +235,20 @@ export function needsLiveGet(headers: Headers): boolean {
  * `cache-control` states. `undefined` for a response that is not to be cached. One no generation
  * could hold is read no further than it takes to know that, and fails the capture.
  */
-async function captureResponse(response: Response): Promise<CapturedRender | undefined> {
+async function captureResponse(
+  response: Response,
+  firstBody?: FirstBody,
+): Promise<CapturedRender | undefined> {
   const cacheControl = cacheLifetimeOf(response);
   if (cacheControl === undefined) {
     // A direct body can be application-owned and never acknowledge cancellation.
     releaseStream(response.body, 'the render cannot be kept');
     return undefined;
   }
-  const html =
-    response.body === null ? new Uint8Array() : await readWithin(response.body, MAX_CAPTURED_BYTES);
+  let html: Uint8Array | undefined;
+  if (response.body === null) html = new Uint8Array();
+  else if (firstBody === undefined) html = await readWithin(response.body, MAX_CAPTURED_BYTES);
+  else html = await firstBody.read(response.body, MAX_CAPTURED_BYTES);
   if (html === undefined) {
     throw new Error(`the render is larger than the ${MAX_CAPTURED_BYTES} bytes a generation holds`);
   }
@@ -296,6 +302,7 @@ export async function renderCaptured(
   kind: RouteEntryKind,
   invoke: (meta: CaptureMeta) => Promise<Response>,
   onPrivateRoute?: () => void,
+  firstBody?: FirstBody,
 ): Promise<CapturedRender | undefined> {
   if (kind === 'app-page') {
     const render = await renderAppPage(invoke);
@@ -315,7 +322,7 @@ export async function renderCaptured(
     if (cacheLifetimeOf(response) !== undefined) onPrivateRoute?.();
     return undefined;
   }
-  const render = await captureResponse(response);
+  const render = await captureResponse(response, firstBody);
   if (render === undefined || page === undefined) return render;
   return page.missing
     ? { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) }

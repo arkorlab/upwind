@@ -7,6 +7,7 @@ import { invokeNodeHandler, type Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
 import { type CapturedRender, type CaptureMeta, renderCaptured } from './capture.ts';
 import { asRegeneration } from './context.ts';
+import type { FirstBody } from './first-body.ts';
 import type { HeldTags } from './held-tags.ts';
 import type { AttemptReason } from './host.ts';
 import type { RegenerationInput } from './regenerate.ts';
@@ -57,6 +58,7 @@ export interface StaticRenderInput extends StaticRouteParameters {
   readonly request: Request;
   readonly handler: NodeHandler;
   readonly kind: RouteEntryKind;
+  readonly firstBody?: FirstBody | undefined;
   /** The entry's pathname: what the render is asked for. */
   readonly pathname: string;
   /** The request headers Next.js lets the render see (`allowHeader`); none by default. */
@@ -174,9 +176,14 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
   let privateRoute = false;
   let captured: CapturedRender | undefined;
   try {
-    captured = await renderCaptured(input.kind, invoke, () => {
-      privateRoute = true;
-    });
+    captured = await renderCaptured(
+      input.kind,
+      invoke,
+      () => {
+        privateRoute = true;
+      },
+      input.firstBody,
+    );
     return { request, captured, answered, privateRoute };
   } finally {
     read.done?.(captured !== undefined);
@@ -204,6 +211,7 @@ export async function renderForRegeneration(
   input: RegenerationInput,
   attemptId: string,
   held: HeldTags,
+  firstBody?: FirstBody,
 ): Promise<StaticRender | 'private-route' | undefined> {
   const { target } = input;
   const onDemand = ON_DEMAND_REASONS.has(target.reason);
@@ -212,6 +220,7 @@ export async function renderForRegeneration(
     request: input.request,
     handler: input.handler,
     kind: target.descriptor.kind,
+    firstBody,
     fallbackOrigin: Object.hasOwn(target.descriptor, 'fallbackOrigin')
       ? input.runtime.fallbackOrigin
       : undefined,
