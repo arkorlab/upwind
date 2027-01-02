@@ -11,6 +11,7 @@ import { releaseStream } from '@stayingupwind/core/util';
 import { readWithin } from './body.ts';
 import { nowMs } from './clock.ts';
 import {
+  currentRegeneration,
   hasResourceReceipt,
   isCapture,
   isRegeneration,
@@ -391,6 +392,10 @@ export class PlatformFetchCache {
       // Past the request's own invalidations put in force before it (`own-marks.ts`).
       context.fetchStarts.set(cacheKey, ownMarks.stampedAfterMarks(context, now));
     }
+    // Next's IncrementalCache.get treats a persisted FETCH as a miss on
+    // demand, after checking its render-local data. Use the same boundary
+    // without putting a credential in the Route Handler's request.
+    if (currentRegeneration()?.kind === 'on-demand-route') return null;
     const askedUnder = hostTagsOf(mergeTags(ctx.tags, ctx.softTags));
     let held: HeldValue | undefined;
     try {

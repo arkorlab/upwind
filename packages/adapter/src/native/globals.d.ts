@@ -8,6 +8,7 @@ declare module 'arkor:native-function' {
       ctx: { waitUntil(promise: Promise<unknown>): void },
     ): Promise<Response>;
   };
+  export function isBufferedGet(body: ReadableStream<Uint8Array> | null, limit: number): boolean;
   export function closeNodeBridge(timeoutMs?: number): Promise<boolean>;
   /** Where the server keeps the images it makes (`runtime/src/native/image-cache.ts`). */
   export function configureImageCache(

@@ -2,6 +2,7 @@ import {
   deriveEntry,
   encodeGenerationPack,
   type GenerationPackHeader,
+  type InvalidationState,
   PACK_SCHEMA_VERSION,
   packBodyDigests,
   policyFromCacheControl,
@@ -83,6 +84,7 @@ interface AuthorityAnswers {
   readonly seq?: number;
   /** Where no record is, the revision the authority says the entry's record stands at. */
   readonly recordRevision?: number;
+  readonly condemned?: InvalidationState;
   /** What a lease is answered with: held by this attempt, or by another. */
   readonly lease?: 'leased' | 'busy';
   /** The record a lease's answer carries, of a later generation than the one judged. */
@@ -127,7 +129,7 @@ function authorityOf(scopeId: string, answers: AuthorityAnswers = {}): FetchLike
           generationId: `generation-${String(answers.seq ?? 1)}`,
           seq: answers.seq ?? 1,
           revision: 9,
-          condemned: null,
+          condemned: answers.condemned ?? null,
           ...(answers.record !== undefined && { record: toBase64(answers.record) }),
           ...(answers.recordRevision !== undefined && { recordRevision: answers.recordRevision }),
         },
@@ -268,6 +270,18 @@ describe('the records a deployment has published', () => {
     await expect(readElsewhere(scopeId, 6)).resolves.toBeUndefined();
   });
 
+  it('confirms a large generation only while its own revision stands and was not invalidated', async () => {
+    const unchanged = await leaseAndCommit(scopeOfItsOwn(), { recordRevision: 9 });
+    const rewritten = await leaseAndCommit(scopeOfItsOwn(), { recordRevision: 10 });
+    const condemned = await leaseAndCommit(scopeOfItsOwn(), {
+      recordRevision: 9,
+      condemned: { revision: 8, staleAt: NOW },
+    });
+    expect(unchanged).toMatchObject({ standing: true, recordRevision: 9 });
+    expect(rewritten).not.toHaveProperty('standing');
+    expect(condemned).not.toHaveProperty('standing');
+  });
+
   it('keep nothing where the commit handed no record back', async () => {
     const scopeId = scopeOfItsOwn();
 
@@ -346,9 +360,14 @@ describe('the records a deployment has published', () => {
     });
     await commit(standingScope, { record: rewritten, seq: 5 });
 
-    await leaseAndCommit(behindScope, { seq: 5, recordRevision: 2 });
+    const outcome = await leaseAndCommit(behindScope, { seq: 5, recordRevision: 2 });
     await leaseAndCommit(standingScope, { seq: 5, recordRevision: 2 });
 
+    expect(outcome).toStrictEqual({
+      kind: 'published',
+      generationId: 'generation-5',
+      recordRevision: 2,
+    });
     await expect(readElsewhere(behindScope, 4)).resolves.toBeUndefined();
     await expect(readElsewhere(standingScope, 4)).resolves.toStrictEqual(rewritten);
   });
@@ -465,6 +484,7 @@ describe('the records a deployment has published', () => {
 });
 
 const MIB = 1024 * 1024;
+const READ_BUDGET = 32 * MIB;
 
 /**
  * A read of the entry's record answered as `length` bytes long, whose body comes only once it is
@@ -557,13 +577,43 @@ describe('the room an isolate reads copies of records in', () => {
     vi.restoreAllMocks();
   });
 
+  it('can tell an unanswered Cache API lookup from a completed miss within the same budget', async () => {
+    const scopeId = scopeOfItsOwn();
+    const delayed = Promise.withResolvers<Response | undefined>();
+    const match = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('copy unavailable'))
+      .mockResolvedValueOnce(new Response('incomplete'))
+      .mockReturnValueOnce(delayed.promise)
+      .mockReturnValueOnce(delayed.promise);
+    vi.spyOn(caches, 'open').mockResolvedValue({ match } as unknown as Cache);
+    const host = hostOf(scopeId, authorityOf(scopeId));
+    const key = await pageEntryId(scopeId);
+    try {
+      await inRequest(async () => {
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).resolves.toBeUndefined();
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('copy unavailable');
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        await expect(host.readNewerRecord?.(key, 0)).resolves.toBeUndefined();
+        // Both lookup turns are still held by the delayed reads.
+        await expect(host.readNewerRecord?.(key, 0, 'checked')).rejects.toThrow('inconclusive');
+        expect(match).toHaveBeenCalledTimes(5);
+      });
+    } finally {
+      delayed.resolve(undefined);
+    }
+  });
+
   it('is waited for, and a copy that has none in time is not read', async () => {
     const scopeId = scopeOfItsOwn();
-    const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));
+    const record = await recordOf(scopeId, 5, '<html>five</html>');
     await commit(scopeId, { record, seq: 5 });
 
-    // Another 3 MiB beside the record read's 30 would not fit in the isolate's 32.
-    const read = await readBeside(scopeId, 30 * MIB, record);
+    // Leave one byte too little. A 3 MiB copy could time out on Miniflare's disk even
+    // after the stalled read let go, obscuring whether the budget was actually released.
+    const read = await readBeside(scopeId, READ_BUDGET - record.byteLength + 1, record);
 
     expect(read).toStrictEqual({ meanwhile: 'none', after: 'the record' });
   });
@@ -571,12 +621,18 @@ describe('the room an isolate reads copies of records in', () => {
   it('is given back once a copy is read, for the reads after it', async () => {
     const scopeId = scopeOfItsOwn();
     const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));
-    // Exercise the real stream and read budget without timing eleven trips to Miniflare's disk
-    // against the 100 ms production deadline. The adjacent cases cover the Cache API and timeout.
+    // A byte-backed Response could time out under load even without disk I/O. Offer
+    // the full record in one chunk so the 100 ms deadline doesn't mask a leaked budget.
     const cache = {
       match: () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(record);
+            controller.close();
+          },
+        });
         return Promise.resolve(
-          new Response(record as BodyInit, {
+          new Response(body, {
             headers: { 'x-arkor-seq': '5', 'content-length': String(record.byteLength) },
           }),
         );
@@ -603,7 +659,8 @@ describe('the room an isolate reads copies of records in', () => {
     const record = await recordOf(scopeId, 5, '<html>five</html>');
     await commit(scopeId, { record, seq: 5 });
 
-    const read = await readBeside(scopeId, 30 * MIB, record);
+    // Exactly enough for the declared length, including the generation header.
+    const read = await readBeside(scopeId, READ_BUDGET - record.byteLength, record);
 
     expect(read).toStrictEqual({ meanwhile: 'the record', after: 'the record' });
   });

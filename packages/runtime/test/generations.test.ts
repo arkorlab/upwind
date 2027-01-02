@@ -251,6 +251,49 @@ describe("a route handler's generation", () => {
     vi.mocked(invokeNodeHandler).mockReset();
   });
 
+  it('keeps the media type on the response that regenerates a route body for the edge', async () => {
+    const runtime = runtimeFor(fakeAuthority(SCOPE));
+    const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
+    const pending: Promise<unknown>[] = [];
+    vi.mocked(invokeNodeHandler).mockImplementation(
+      answering('price\n42', { headers: { ...OWN, 'cache-control': ISR } }),
+    );
+
+    const first = await withClock(T0, () =>
+      handleForeground(inFront(runtime, FEED, pending), store),
+    );
+    await expect(first.response?.text()).resolves.toBe('price\n42');
+    await settle(pending);
+    const next = await serve(runtime, store, SOURCE, T0 + SECOND);
+
+    expect(first.response?.headers.get('content-type')).toBe('text/csv');
+    expect(next?.headers.get('content-type')).toBe('text/csv');
+    await expect(next?.text()).resolves.toBe('price\n42');
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the query on the live request after a foreground GET sets cookies', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
+    const pending: Promise<unknown>[] = [];
+    const base = inFront(runtime, FEED, pending, 'generation-1');
+    const url = '/api/feed?view=grid&item=tea&item=coffee';
+    const request = new Request(`${HOST}${url}`, { headers: base.request.headers });
+    const input = { ...base, request, initURL: request.url };
+    const headers = { ...OWN, 'cache-control': ISR, 'set-cookie': 'locale=fr; Path=/' };
+    const invoke = vi.mocked(invokeNodeHandler).mockImplementation(answering('live', { headers }));
+
+    const result = await withClock(T0, () => handleForeground(input, store));
+    await expect(result.response?.text()).resolves.toBe('live');
+    await settle(pending);
+    const [capture, live] = invoke.mock.calls;
+    expect(capture?.[0].url).toBe(FEED.pathname);
+    expect(live?.[0].url).toBe(url);
+    expect(live?.[0].request.url).toBe(request.url);
+    expect(authority.commits).toHaveLength(0);
+  });
+
   it('answers with the headers the handler gave it, seeded and regenerated', async () => {
     const authority = fakeAuthority(SCOPE);
     const runtime = runtimeFor(authority);

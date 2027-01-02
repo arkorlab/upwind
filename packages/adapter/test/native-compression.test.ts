@@ -170,6 +170,14 @@ describe('native response compression', () => {
     }
   });
 
+  it('still sends a complete GET through the compressor when gzip is negotiated', async () => {
+    const url = await serving(() => text(SMALL), { compress: true, isBufferedGet: () => true });
+    const answer = await received(url, { headers: GZIP });
+    expect(answer.headers['content-encoding']).toBe('gzip');
+    expect(answer.headers['content-length']).toBeUndefined();
+    expect(gunzipSync(answer.bytes).toString()).toBe(SMALL);
+  });
+
   it('gzips an answer of a known length from 1 KiB, and leaves a shorter one as it is', async () => {
     const large = await received(await serving(() => text(LARGE, { 'content-length': '2048' })), {
       headers: GZIP,

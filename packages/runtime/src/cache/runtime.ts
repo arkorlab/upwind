@@ -77,8 +77,10 @@ export const PUBLISHING_BYTES = PUBLISHING_MIB * MIB;
  */
 export interface Publishing {
   readonly render: CapturedRender;
-  /** The attempt whose lease the publish holds. */
-  readonly attemptId: string;
+  /** Absent before a first GET has a lease or once a large GET has committed without its record. */
+  readonly attemptId: string | undefined;
+  /** The attempt that committed this retained GET. It no longer holds any lease. */
+  readonly committedBy?: string;
   /** The tags the render leaves on its generation: what an invalidation reaches it by. */
   readonly tags: readonly string[];
   /** The revision of the tag view its reads were judged against, which its commit claims. */
@@ -94,11 +96,17 @@ export interface Publishing {
    * says of each (`HeldTags.revisionOf`), and what it answers by while the commit is out.
    */
   readonly held: HeldTags;
-  /** When the pull that brought the view to that revision was asked for, by the isolate's clock. */
+  /** When the pull was asked for, or the start of a first GET rendered ahead of the pull. */
   readonly observedAt: number;
+  /** A completed GET may need revalidation before the isolate's hold ends. */
+  readonly freshUntil?: number;
+  /** A first GET needs a current pull until the authority confirms its generation. */
+  readonly needsCurrentPull?: boolean;
+  /** A first GET can already have closed its response before learning who holds the lease. */
+  readonly leasing?: Promise<unknown>;
   /**
    * The publish itself, settled once the host has answered its commit: what a request answered from
-   * the render waits for where the entry had no generation (`holdFirstPublish`), as the request the
+   * a page render waits for where the entry had no generation (`holdFirstPublish`), as the request the
    * render was made for does, and what says which generation the render became (`generationId`,
    * where it was published). Never rejects.
    */
@@ -117,6 +125,8 @@ export interface GivenBack {
 }
 
 export interface CacheRuntime {
+  /** Native unbuilt GETs use the configured public origin, or the live GET only (null). */
+  readonly fallbackOrigin?: string | null | undefined;
   readonly scopeId: string;
   readonly host: CacheHost;
   readonly tags: TagState;
@@ -160,9 +170,9 @@ export interface CacheRuntime {
   /**
    * The renders this isolate is publishing, by entry (`Publishing`): a request of the isolate that
    * would regenerate the entry meanwhile is answered from one, as the request that made it was,
-   * rather than with a page of its own (`cache/publishing.ts`). Each goes once its publish has
-   * settled, half a minute after it was made (`PUBLISHING_KEPT_MS`), or when the budget needs the
-   * room (`PUBLISHING_BYTES`).
+   * rather than with a page of its own (`cache/publishing.ts`). Each goes on settlement, after
+   * `PUBLISHING_KEPT_MS`, or when the budget needs the room (`PUBLISHING_BYTES`). A large GET
+   * whose record cannot travel back can stay for the rest of its hold (`keepWrittenGet`).
    */
   readonly publishing: TtlCache<string, Publishing>;
   /**
@@ -225,6 +235,10 @@ export interface DataHold {
 export interface RecordRead {
   readonly startedAt: number;
   readonly pack: Promise<DecodedGenerationPack | null>;
+  /** A GET reached its deadline on this read. Only this read may use the previous bytes. */
+  lateGet?: true;
+  /** Only the read that actually installed a miss can confirm it behind a visitor's GET. */
+  missHeld?: () => boolean;
 }
 
 export interface CacheRuntimeOptions {
@@ -321,6 +335,7 @@ export function createCacheRuntime(options: CacheRuntimeOptions): CacheRuntime |
   return {
     scopeId,
     host,
+    fallbackOrigin: Object.hasOwn(binding, 'fallbackOrigin') ? binding.fallbackOrigin : undefined,
     clockOf,
     nextVersion: options.nextVersion,
     tags: new TagState({

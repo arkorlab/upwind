@@ -1,7 +1,11 @@
+import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { withOutcome } from '../src/answers.ts';
 import { RequestWrites } from '../src/cache/context.ts';
+import { bufferedGet, isBufferedGet } from '../src/held-end.ts';
 import { keepsItsLength } from '../src/kept-length.ts';
+import { withHeadersChanged } from '../src/reframe.ts';
 import { concatShell, WRITES_LAND_WITHIN_MS, withWritesLanded } from '../src/serve.ts';
 
 // The bridge is Cloudflare's alone, and nothing here renders through it.
@@ -171,6 +175,45 @@ describe('a response ended after its request’s cache writes', () => {
 
     expect(held.status).toBe(410);
     expect(held.headers.get('x-kept')).toBe('1');
+  });
+
+  it('sends the complete GET body without piping it through another stream', async () => {
+    const writes = new RequestWrites();
+    const payload = { ready: true };
+    const length = Buffer.byteLength(JSON.stringify(payload));
+    const answer = bufferedGet(Response.json(payload), length);
+    const updated = withHeadersChanged(answer, (headers) => {
+      headers.set('x-nextjs-cache', 'MISS');
+    });
+    const marked = withOutcome(updated, 'accepted');
+    expect(marked).toBe(updated);
+    expect(marked.headers.get(CACHE_OUTCOME_HEADER)).toBe('accepted');
+    expect(answer.headers.has(CACHE_OUTCOME_HEADER)).toBe(false);
+    const sent = await withWritesLanded(marked, writes);
+    expect(sent.body).toBe(updated.body);
+    expect(isBufferedGet(sent.body, length)).toBe(true);
+    expect(isBufferedGet(sent.body, length - 1)).toBe(false);
+    await expect(sent.json()).resolves.toStrictEqual(payload);
+    await expect(writes.ended).resolves.toBeUndefined();
+  });
+
+  it('keeps the original headers on responses supplied by the handler', () => {
+    const original = Response.redirect('https://example.org/');
+    const marked = withOutcome(original, 'skipped');
+    expect(marked.headers.get(CACHE_OUTCOME_HEADER)).toBe('skipped');
+    expect(original.headers.has(CACHE_OUTCOME_HEADER)).toBe(false);
+  });
+
+  it('still waits for a separate data write at the end of a buffered GET', async () => {
+    const writes = new RequestWrites();
+    const write = deferred();
+    writes.add(write.promise);
+    const sent = await withWritesLanded(bufferedGet(new Response('done'), 4), writes);
+    expect(isBufferedGet(sent.body, 4)).toBe(false);
+    const read = sent.text();
+    await expect(settledYet(read)).resolves.toBe(false);
+    write.resolve();
+    await expect(read).resolves.toBe('done');
   });
 
   /** Its end is its headers: a redirect, or a `204`, made after a write. */

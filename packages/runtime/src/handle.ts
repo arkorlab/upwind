@@ -393,7 +393,7 @@ async function routeAndServe(
     target: routed.invocationTarget,
     asked: askedOf(request, input.initURL, url, trace.rewrite),
     headers: routed.resolvedHeaders,
-    // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
+    // The status the middleware continued with. The edge names it where it ran the middleware.
     status: trace.status ?? edgeRewriteStatusOf(request.headers),
     changes: () => requestChanges(requestHeaders, trace.requestHeaders),
   });
@@ -465,11 +465,11 @@ async function answerResolved(
     parameters: resolved.parameters,
     rewriteStatus: routed.status,
     routingHeaders: routed.headers,
-    pagesHeaders: pagesHeadersFor(forwarded, store, resolved.route, routed.headers),
+    pagesHeaders: pagesHeadersFor(forwarded, store, routed),
   };
   const served = await serveResolved(asked, store, resolved, url);
   const answer = withRoutingHeaders(served, routed.headers, asked);
-  return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, routed.status));
+  return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, asked));
 }
 
 /**

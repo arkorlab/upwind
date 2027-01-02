@@ -38,6 +38,8 @@ export type DataReach = 'data-center';
  * lasts and what happens to an expired one; the runtime only reports what it did with its own.
  */
 export interface CacheHost {
+  /** The host can admit a small GET's bytes with its request for the first lease. */
+  readonly maxFirstGetBytes?: number;
   /**
    * Take the lease on an entry and start an attempt at a new generation, or say that another
    * holder has it. `busy` is not a failure: the other holder is publishing the same thing.
@@ -81,6 +83,12 @@ export interface CacheHost {
    */
   readRecord(entryId: string, signal?: AbortSignal): Promise<Uint8Array | undefined>;
 
+  /** The same id as deriveEntry. A host with local hashing can avoid the digest queue. */
+  readonly entryIdFor?: (scopeId: string, descriptor: EntryDescriptor) => string;
+
+  /** The authority recently saw no such entry. As with any held KV miss, check nearby too. */
+  absentFromScope?(entryId: string, holdMs: number): boolean;
+
   /**
    * The delivery record of a generation of the entry later than the one at `than` (its `seq`; 0
    * where the runtime holds none), where the host keeps one nearer than `readRecord` reaches — a
@@ -88,9 +96,14 @@ export interface CacheHost {
    * nothing. A host whose reads are cached can answer `readRecord` with the generation a later one
    * replaced, or with none, for as long as its cache keeps that answer; the runtime asks this only
    * of an entry it found so, missing or no longer fresh, and never of one it is about to serve
-   * fresh. Optional: a host that keeps no such copy is read through `readRecord` alone.
+   * fresh. Optional: a host that keeps no such copy is read through `readRecord` alone. A
+   * checked lookup rejects when it cannot distinguish a failed or late read from absence.
    */
-  readNewerRecord?(entryId: string, than: number): Promise<Uint8Array | undefined>;
+  readNewerRecord?(
+    entryId: string,
+    than: number,
+    mode?: 'checked',
+  ): Promise<Uint8Array | undefined>;
 
   /**
    * The bytes of an artifact by id: a value too large to have travelled inline. With `reach` at
@@ -192,6 +205,13 @@ export interface ServedObservation {
 }
 
 export interface AttemptRequest {
+  /** Only when rendering preceded the lease. A host can still return a normal lease. */
+  readonly firstGet?:
+    | {
+        readonly body: Uint8Array;
+        readonly commit: Omit<CommitRequest, 'fencingToken'>;
+      }
+    | undefined;
   readonly entry: EntryDescriptor;
   readonly reason: AttemptReason;
   readonly observation?: ServedObservation | undefined;
@@ -227,6 +247,8 @@ export interface CurrentSummary {
 export type AttemptOutcome =
   | {
       readonly kind: 'leased';
+      /** The result for firstGet when the host could also commit it. The lease is spent. */
+      readonly completed?: CommitOutcome;
       readonly attemptId: string;
       readonly entryId: string;
       /** Says which lease a later call belongs to; the host refuses one from an older lease. */
@@ -353,6 +375,10 @@ export type CommitOutcome =
        * may still find the generation it replaced (`readRecord`).
        */
       readonly record?: Uint8Array | undefined;
+      /** Where a record that did not travel back stands, possibly beyond this commit. */
+      readonly recordRevision?: number | undefined;
+      /** With no bytes returned, the record still names this commit and was never condemned. */
+      readonly standing?: true | undefined;
     }
   | { readonly kind: 'refused'; readonly reason: string };
 
@@ -502,6 +528,8 @@ export interface InvalidateOutcome {
 
 /** How a host is reached; the runtime holds one per isolate. */
 export interface CacheHostBinding {
+  /** Native unbuilt GETs use the configured public origin, or the live GET only (null). */
+  readonly fallbackOrigin?: string | null | undefined;
   readonly host: CacheHost;
   /**
    * The scope an entry's id is derived within, so the same URL in two deployments is two

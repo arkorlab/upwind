@@ -4,6 +4,8 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsValue,
+  PUBLISHED_ROUTES_HEADER,
+  publishedRoutesValue,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
@@ -22,7 +24,8 @@ import { isDraftRequest } from './draft.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
-import { endAfter, type HeldEnd, withHeldEnd } from './held-end.ts';
+import type { Routed } from './handoff.ts';
+import { endAfter, type HeldEnd, isBufferedGet, withHeldEnd } from './held-end.ts';
 import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
 import { kindsOf } from './locale-tables.ts';
@@ -148,7 +151,8 @@ export interface RoutedInput extends HandleInput {
   /** The original length of a Python upload handed over by the Function that routed it. */
   readonly handedOffBodyLength?: number | undefined;
   /**
-   * The status a rewrite named, which the answer is given after it is made (`withRewriteStatus`).
+   * The status the middleware continued with. A Pages handler starts with it; a prerender
+   * gets it once the answer is made (`withRewriteStatus`).
    * The edge judges a file's validators and ranges under it (`underRewriteStatus`), and so does a
    * host that answers by the edge's rules.
    */
@@ -239,11 +243,10 @@ const PAGE_DEFAULTS = { 'content-type': HTML_CONTENT_TYPE, 'cache-control': NEVE
 export function pagesHeadersFor(
   input: RoutedInput,
   store: Store,
-  route: string,
-  added: Headers | undefined,
+  { resolved: { route }, headers, status }: Routed,
 ): PagesHeaders | undefined {
   if (
-    added === undefined ||
+    (headers === undefined && status === undefined) ||
     input.app.entries[route] === undefined ||
     input.edge.entries[route] !== undefined
   )
@@ -251,7 +254,7 @@ export function pagesHeadersFor(
   const kind = kindsOf(store).get(route);
   if (kind !== 'pages' && kind !== 'pages-api') return undefined;
   return new PagesHeaders(
-    added,
+    headers ?? new Headers(),
     store,
     input.initURL,
     kind === 'pages' ? PAGE_DEFAULTS : undefined,
@@ -278,6 +281,7 @@ export function invokeEntry(
     ? input.run(() => invokeEdgeHandler({ ...invocation, handler: entry.handler }))
     : invokeNodeHandler({
         ...invocation,
+        status: input.pagesHeaders === undefined ? undefined : input.rewriteStatus,
         ...how,
         handler: input.pagesHeaders?.wrap(entry.handler) ?? entry.handler,
         run: input.run,
@@ -308,7 +312,8 @@ export function staticResponse(
  * included: it answers a prerendered route by handing the recorded body and headers to that same
  * `sendResponse`.
  */
-const ROUTE_FRAMING_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding'] as const;
+const CONTENT_LENGTH = 'content-length';
+const ROUTE_FRAMING_HEADERS = ['content-encoding', CONTENT_LENGTH, 'transfer-encoding'] as const;
 
 /**
  * A route handler's body as the build wrote it (`staticResponse`), without the framing its headers
@@ -598,7 +603,13 @@ const WINDOWED: InvalidationHeaders = {
   tags: WINDOWED_TAGS_HEADER,
   revision: WINDOWED_REVISION_HEADER,
 };
-const INVALIDATION_HEADERS = [AT_ONCE.tags, AT_ONCE.revision, WINDOWED.tags, WINDOWED.revision];
+const INVALIDATION_HEADERS = [
+  AT_ONCE.tags,
+  AT_ONCE.revision,
+  WINDOWED.tags,
+  WINDOWED.revision,
+  PUBLISHED_ROUTES_HEADER,
+];
 
 /**
  * Say `told` on `headers` under `names`: nothing for no tags, and no revision where none bounds
@@ -630,10 +641,13 @@ function tellInvalidated(
  * platform's to say.
  */
 export function withInvalidatedTags(response: Response, invalidated: InvalidatedTags): Response {
-  const { windowed } = invalidated;
+  const { windowed, published } = invalidated;
   const said = INVALIDATION_HEADERS.some((name) => response.headers.has(name));
   // A network error (`Response.error()`, status 0) has no headers to carry anything on.
-  if (response.status === 0 || (!said && invalidated.tags.size === 0 && windowed.tags.size === 0)) {
+  if (
+    response.status === 0 ||
+    (!said && published === undefined && invalidated.tags.size === 0 && windowed.tags.size === 0)
+  ) {
     return response;
   }
   return withHeadersChanged(response, (headers) => {
@@ -642,6 +656,8 @@ export function withInvalidatedTags(response: Response, invalidated: Invalidated
     }
     tellInvalidated(headers, AT_ONCE, invalidated);
     tellInvalidated(headers, WINDOWED, windowed);
+    if (published !== undefined)
+      headers.set(PUBLISHED_ROUTES_HEADER, publishedRoutesValue(published));
   });
 }
 
@@ -685,13 +701,20 @@ export async function withWritesLanded(
     await writes.landed(WRITES_LAND_WITHIN_MS);
     return response;
   }
+  // Reading the bytes of a captured GET cannot enqueue any more writes.
+  // Forward the fixed body directly unless a separate data write needs its end.
+  if (!writes.pending && isBufferedGet(response.body)) {
+    await writes.landed(WRITES_LAND_WITHIN_MS);
+    response.headers.delete(CONTENT_LENGTH);
+    return response;
+  }
   const landed = (): Promise<void> => writes.landed(WRITES_LAND_WITHIN_MS);
   const body = endAfter(response.body, landed)
     ? response.body
     : response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: landed }));
   const held = new Response(body, response);
   if (!keptItsLength(response)) {
-    held.headers.delete('content-length');
+    held.headers.delete(CONTENT_LENGTH);
   }
   return held;
 }

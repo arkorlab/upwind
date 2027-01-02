@@ -157,7 +157,7 @@ export interface MiddlewareTrace {
   requestHeaders: Headers | undefined;
   /** Where the middleware rewrote the request to, when it did: what a route that matched nothing was asked at. */
   rewrite: URL | undefined;
-  /** The status the middleware gave its rewrite, where it gave one other than 200. */
+  /** The status the middleware gave next or an internal rewrite, where it differed from 200. */
   status: number | undefined;
   /**
    * What the middleware set on its answer, where it let the request on: routing merges it with the
@@ -397,7 +397,8 @@ export function middlewareInvoker(
     trace.rewrite = result.rewrite;
     trace.located =
       result.redirect !== undefined || result.responseHeaders?.has('location') === true;
-    if (result.rewrite !== undefined && response.status !== HTTP_OK) {
+    // Next.js sets res.statusCode before letting the request continue, even with no rewrite.
+    if (response.status !== HTTP_OK && result.redirect === undefined) {
       trace.status = response.status;
     }
     return result;

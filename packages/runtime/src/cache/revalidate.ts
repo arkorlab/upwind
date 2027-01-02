@@ -1,6 +1,8 @@
 import {
   pagesDataPathnameUnder,
   type Prerender,
+  queryDependent,
+  routeBodyUsesBuildHeaders,
   sharedShellPathname,
   terminalShellPathname,
 } from '@stayingupwind/core/bundle';
@@ -13,9 +15,11 @@ import {
   type RouteEntryDescriptor,
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
+import { withDeadline } from '@stayingupwind/core/util';
 
+import { forgetDynamic } from '../dynamic-misses.ts';
 import { nodeHandlerOf } from '../entries.ts';
-import { descriptorFor } from '../generations.ts';
+import { descriptorFor, usesLiveGet } from '../generation-source.ts';
 import { escapedNameOf } from '../name-spellings.ts';
 import { elsewhere } from '../placement.ts';
 import { staticRenderParameters } from '../route-parameters.ts';
@@ -27,9 +31,12 @@ import {
   queryCompletedShell,
   type Store,
 } from '../store.ts';
+import { nowMs } from './clock.ts';
 import { requestContext } from './context.ts';
-import { generationClassShell } from './generation-tags.ts';
+import { currentGeneration } from './current.ts';
+import { generationClassShell, liveGetTagOf } from './generation-tags.ts';
 import { invalidateNow } from './handlers.ts';
+import { publishingKeyOf } from './publishing.ts';
 import { regenerate } from './regenerate.ts';
 import type { CacheRuntime } from './runtime.ts';
 
@@ -45,12 +52,21 @@ import type { CacheRuntime } from './runtime.ts';
  *
  * Except for a page another app Function holds, in a build split across several: that one is
  * invalidated rather than rendered here, and is rendered by its own Function when next asked for.
+ * An unbuilt Route Handler with no public origin on Node also waits for its next live GET.
  * A page a reusable terminal shell stands for is regenerated as that shell, which its class shares;
  * an entry of the page's own, where it has one, is then invalidated by the page's tags.
  */
 
 interface RevalidateInput {
   readonly urlPath: string;
+  readonly opts?: { readonly unstable_onlyGenerated?: boolean };
+}
+
+/** The API accepts both app-relative and public paths. The build records the public name. */
+function publicPath(basePath: string, urlPath: string): string {
+  const path = urlPath.split('?', 1)[0] ?? urlPath;
+  if (basePath === '' || path === basePath || path.startsWith(`${basePath}/`)) return path;
+  return path === '/' ? basePath : basePath + path;
 }
 
 /**
@@ -141,21 +157,21 @@ function manualPathname(store: Store, shell: Prerender, pathname: string): strin
   );
 }
 
-/** The selected page's existing manual key, or the identity of its reusable terminal shell. */
-function routeOf(store: Store, pathname: string): RouteEntryDescriptor | undefined {
+/** The build output for a manual revalidation, in the same precedence as an incoming request. */
+function routeOf(store: Store, pathname: string): Prerender | undefined {
   const named = store.prerendersByPathname.get(pathname);
   // The router resolves a closed route's concrete page by name before its dynamic routes. Open
   // fallback seeds are not in pathnames: one of those must still yield to a more specific route.
   if (named !== undefined && store.pathnames.includes(pathname)) {
     const shell = findShell(store, named.route, pathname);
     if (shell?.id === named.id) {
-      return descriptorFor(store, named.route, manualPathname(store, shell, pathname));
+      return shell;
     }
   }
   for (const route of orderedRoutes(store)) {
     const shell = findShell(store, route, pathname);
     if (shell !== undefined) {
-      return descriptorFor(store, route, manualPathname(store, shell, pathname));
+      return shell;
     }
   }
   return undefined;
@@ -204,6 +220,100 @@ async function invalidateOwnEntry(
   }
 }
 
+function requestedPath(store: Store, asked: string): string {
+  const name = escapedNameOf(store, asked) ?? asked;
+  // Use the same built name and trailing-slash normalization as routing and the entry's key.
+  // This is the concrete request path, distinct from the class a blocking shell completes to.
+  return normalizeRoutePathname(
+    name.length > 1 && name.endsWith('/') ? (store.slashSpellings.get(name) ?? name) : name,
+  );
+}
+
+/** A fallback pattern alone says nothing about whether this member has been visited. */
+async function alreadyGenerated(
+  runtime: CacheRuntime,
+  waitUntil: (promise: Promise<unknown>) => void,
+  descriptor: RouteEntryDescriptor,
+  shell: Prerender,
+): Promise<boolean> {
+  if (shell.body !== undefined && shell.pathname === descriptor.pathname) return true;
+  const found = await currentGeneration(runtime, descriptor, nowMs(), waitUntil);
+  // An existing generation counts even when stale. An unavailable record is no proof of absence.
+  if (found.kind === 'unavailable' || (found.kind === 'none' && found.newerUnavailable === true)) {
+    throw new Error(`revalidate: could not verify the generation of ${descriptor.pathname}`);
+  }
+  return found.kind === 'generation';
+}
+
+interface ManualEntry {
+  readonly shell: Prerender;
+  readonly descriptor: RouteEntryDescriptor;
+}
+
+function manualEntry(
+  store: Store,
+  pathname: string,
+  onlyGenerated: boolean,
+  input: { readonly request: Request; readonly cache: CacheRuntime },
+): ManualEntry | undefined {
+  const shell = routeOf(store, pathname);
+  if (shell !== undefined) {
+    const descriptor = descriptorFor(store, shell.route, pathname, input);
+    if (descriptor.kind !== 'app-route') {
+      return {
+        shell,
+        descriptor: { ...descriptor, pathname: manualPathname(store, shell, pathname) },
+      };
+    }
+    // A request for a handler can only read a generation keyed by its full pathname.
+    if (routeBodyUsesBuildHeaders(shell) && !queryDependent(shell, shell.route, pathname))
+      return { shell, descriptor };
+  }
+  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
+  if (onlyGenerated) return undefined;
+  throw new Error(`revalidate: no page answers ${pathname}`);
+}
+
+// A read hold can be zero while the first write is still publishing.
+// Bound that wait separately so a refresh cannot silently skip a pending GET.
+const FIRST_GET_PUBLISH_MS = 5000;
+
+/**
+ * A manual refresh can follow the first GET's last byte while the same
+ * isolate is still publishing it. Order the refresh after that write, before
+ * testing onlyGenerated or asking for the lease. The old render never answers
+ * the refresh. Bound the wait in case the first request was cancelled.
+ */
+async function afterFirstGet(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+): Promise<void> {
+  if (descriptor.kind !== 'app-route' || runtime.publishing.size === 0) return;
+  const key = await publishingKeyOf(runtime, descriptor);
+  const first = key === undefined ? undefined : runtime.publishing.get(key);
+  if (first?.needsCurrentPull === true)
+    await withDeadline(first.published, FIRST_GET_PUBLISH_MS, 'first GET publication');
+}
+
+/** A generated-only request can skip a path. A live origin can only invalidate it. */
+async function needsManualRender(
+  runtime: CacheRuntime,
+  waitUntil: (promise: Promise<unknown>) => void,
+  { descriptor, shell }: ManualEntry,
+  onlyGenerated: boolean,
+): Promise<boolean> {
+  await afterFirstGet(runtime, descriptor);
+  if (onlyGenerated && !(await alreadyGenerated(runtime, waitUntil, descriptor, shell)))
+    return false;
+  if (!usesLiveGet(descriptor)) return true;
+  // An API request does not establish a public origin for a different
+  // route. Retire the GET now. Its next live request supplies its own URL.
+  const { entryId } = await deriveEntry(runtime.scopeId, descriptor);
+  await invalidateNow(runtime, [liveGetTagOf(entryId)]);
+  forgetDynamic(runtime, descriptor);
+  return false;
+}
+
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
   const context = requestContext();
   if (context?.runtime === undefined) {
@@ -211,21 +321,22 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   }
   const { runtime } = context;
   const store = getStore();
-  const asked = input.urlPath.split('?', 1)[0] ?? input.urlPath;
-  const name = escapedNameOf(store, asked) ?? asked;
-  // Use the same built name and trailing-slash normalization as routing and the entry's key.
-  // This is the concrete request path, distinct from the class a blocking shell completes to.
-  const pathname = normalizeRoutePathname(
-    name.length > 1 && name.endsWith('/') ? (store.slashSpellings.get(name) ?? name) : name,
-  );
-  const descriptor = routeOf(store, pathname);
-  if (descriptor === undefined) {
-    throw new Error(`revalidate: no page answers ${pathname}`);
-  }
+  const asked = publicPath(store.manifest.config.basePath, input.urlPath);
+  const pathname = requestedPath(store, asked);
+  const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
+  const selected = manualEntry(store, pathname, onlyGenerated, {
+    request: context.request,
+    cache: runtime,
+  });
+  if (
+    selected === undefined ||
+    !(await needsManualRender(runtime, context.waitUntil, selected, onlyGenerated))
+  )
+    return;
+  const { shell, descriptor } = selected;
   // A page on the edge runtime has no generation to make: nothing here captures its render.
   const handler = await nodeHandlerOf(context.tables, descriptor.route);
-  const shell = findShell(store, descriptor.route, pathname);
-  const shared = shell !== undefined && sharedPathname(store, shell) === descriptor.pathname;
+  const shared = sharedPathname(store, shell) === descriptor.pathname;
   const tags = async (): Promise<string[]> => {
     const values = pathTags(store, pathname);
     if (shared) {
@@ -260,6 +371,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
       descriptor,
       isClass: generationClassShell(descriptor, targetShell),
       reason: 'manual',
+      retirementTags: tags,
       allowHeader: targetShell?.allowHeader,
       dataPathname:
         descriptor.kind === 'pages'
@@ -272,11 +384,19 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
     waitUntil: context.waitUntil,
     run: context.run,
   });
+  // A private GET waited for the former shared answer to be retired under the lease.
+  if (outcome.kind === 'skipped' && outcome.privateRoute === true) return;
   // A regeneration answers once its render is made; this caller is the one that waits for the
   // commit behind it, since what it answers its own caller is that the page has been published.
   const published = outcome.kind === 'accepted' ? await outcome.published : outcome;
   if (published.kind !== 'published') {
     throw new Error(`revalidate: ${pathname} was not regenerated (${published.kind})`);
+  }
+  forgetDynamic(runtime, descriptor);
+  if (descriptor.kind === 'app-route' && published.record !== undefined) {
+    // A successful API response can be followed immediately by a GET that the edge answers
+    // itself. Retire only records older than the publication, without invalidating it at the host.
+    context.invalidated.retireBefore(published.record);
   }
   if (shared) {
     const spellings = [

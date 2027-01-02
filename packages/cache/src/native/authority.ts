@@ -32,6 +32,7 @@ import type {
 
 import { limitsOf, parseVars } from '../env.ts';
 import { createLogger } from '../logger.ts';
+import { publishedCommit } from '../published-commit.ts';
 import { rememberArtifactFailure } from '../scope/artifacts.ts';
 import {
   applyFail,
@@ -69,7 +70,7 @@ import { CacheFiles } from './files.ts';
 import { maintainNativeCache } from './maintenance.ts';
 import type { NativeCacheWorkerOptions } from './protocol.ts';
 import { seedNativeCache } from './seed.ts';
-import { sqlStorage, transaction } from './sql.ts';
+import { knownEntries, sqlStorage, transaction } from './sql.ts';
 import { unixMilliseconds } from './timestamp.ts';
 
 const RETRY_MS = 1000;
@@ -294,6 +295,11 @@ export class NativeAuthority implements CacheHost {
     return seedNativeCache(this.#options, this.#files, this.#pipeline, () => this.#settle().done);
   }
 
+  /** Before serving, include every entry or decline the shortcut for large directories. */
+  entries(limit: number): string[] | undefined {
+    return this.#tables ? knownEntries(this.#sql, limit) : [];
+  }
+
   async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
     const answer = accepted(
       await this.#mutate(
@@ -384,11 +390,7 @@ export class NativeAuthority implements CacheHost {
     );
     const result = accepted(await answerCommit(committed, wanted, entryOf, this.#deps()));
     return result.kind === 'published'
-      ? {
-          kind: 'published',
-          generationId: result.generationId,
-          ...(result.recordBytes !== undefined && { record: result.recordBytes }),
-        }
+      ? publishedCommit(result, result.recordBytes)
       : { kind: 'refused', reason: result.kind };
   }
 

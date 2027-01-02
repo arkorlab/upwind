@@ -39,6 +39,36 @@ function rendered(tags?: string): CapturedRender {
 
 describe('the implicit identities a regeneration supplies beside captured tags', () => {
   it.each([
+    { kind: 'app-page', leaf: 'page' },
+    { kind: 'app-route', leaf: 'route' },
+  ] as const)('keeps the recorded group of a regenerated $kind', ({ kind, leaf }) => {
+    const route = '/products/[id]';
+    const pathname = '/products/faq';
+    const tags = generationTagValues(
+      { kind, route, pathname },
+      rendered(`help,_N_T_/(help)/products/layout,_N_T_/(help)/products/[id]/${leaf}`),
+      ENTRY_ID,
+    );
+
+    expect(tags).toContain('help');
+    expect(tags).toContain('_N_T_/products/faq');
+    expect(tags).toContain('_N_T_/(help)/products/layout');
+    expect(tags).not.toContain('_N_T_/products/layout');
+    expect(tags).not.toContain(`_N_T_/products/[id]/${leaf}`);
+  });
+
+  it('does not invent the public layout for a page owned by a parallel slot', () => {
+    const tags = generationTagValues(
+      { kind: 'app-page', route: ROUTE, pathname: '/blog/hello' },
+      rendered('_N_T_/@latest/blog/[slug]/page'),
+      ENTRY_ID,
+    );
+    expect(tags).toContain('_N_T_/@latest/blog/layout');
+    expect(tags).toContain('_N_T_/blog/hello');
+    expect(tags).not.toContain('_N_T_/blog/layout');
+  });
+
+  it.each([
     { route: ROUTE, pathname: '/blog/[literal]' },
     { route: ROUTE, pathname: '/en/blog/[literal]' },
     { route: '/[category]/[slug]', pathname: '/news/[category]' },

@@ -84,8 +84,8 @@ export function edgeJudgesHeaderRules(headers: Headers): boolean {
 /** The URL the client asked for: the edge names it when it rewrote the request, else it is this one. */
 export function initUrlOf(request: Request): string {
   const original = request.headers.get(ORIGINAL_URL_HEADER);
-  const url = new URL(request.url);
-  return original === null ? request.url : new URL(original, url.origin).href;
+  if (original === null) return request.url;
+  return new URL(original, new URL(request.url).origin).href;
 }
 
 /** The URL the client asked for, where a middleware the edge ran rewrote it to the request's own. */

@@ -1,4 +1,8 @@
-import { pagesDataPathnameUnder } from '@stayingupwind/core/bundle';
+import {
+  pagesDataPathnameUnder,
+  type Prerender,
+  routeBodyUsesBuildHeaders,
+} from '@stayingupwind/core/bundle';
 import {
   type InvalidationState,
   normalizeRoutePathname,
@@ -23,6 +27,7 @@ import {
   documentWant,
   renderCompletedRscForVisitor,
   renderForVisitor,
+  renderPrivateRoute,
   type Target,
   type Want,
   withOutcome,
@@ -30,14 +35,15 @@ import {
 import type { NodeHandler } from './app-module.ts';
 import { nowMs } from './cache/clock.ts';
 import { type CurrentGeneration, type CurrentLookup, currentGeneration } from './cache/current.ts';
-import { generationClassShell } from './cache/generation-tags.ts';
+import { generationClassShell, needsRouteDataRefresh } from './cache/generation-tags.ts';
 import type { AttemptReason } from './cache/host.ts';
 import { answeringAtOnce } from './cache/publishing.ts';
 import { catchUp, settledWithin } from './cache/pulls.ts';
 import { regenerate, type RegenerationOutcome } from './cache/regenerate.ts';
 import { offeredOncePublished, standingShared } from './delivery.ts';
-import { foundDynamic, rememberingDynamic } from './dynamic-misses.ts';
+import { foundDynamic, foundPrivateRoute, rememberingDynamic } from './dynamic-misses.ts';
 import { nodeHandlerOf } from './entries.ts';
+import { initialLookup } from './first-get.ts';
 import {
   answerFromGeneration,
   answerFromLater,
@@ -48,9 +54,9 @@ import {
   renderRequest,
   type Wanted,
 } from './generation-answers.ts';
-import type { GenerationSource } from './generation-source.ts';
+import { descriptorFor, type GenerationSource, sameEntry, wantOf } from './generation-source.ts';
 import { observationOf } from './incoming.ts';
-import { lateLookup, renderedForLateRecord } from './late-record.ts';
+import { lateLookup, lateRoute, renderedForLateRecord } from './late-record.ts';
 import {
   entryPathnameFor,
   firstFallbackMember,
@@ -67,10 +73,10 @@ import {
   withPartialFallbackUpgrade,
 } from './partial-fallback.ts';
 import { answerFromJob, holdFirstPublish, laterOf, publishOf } from './regeneration-answers.ts';
-import { SEGMENT_PREFIX } from './representations.ts';
+import { ROUTE_BODY, SEGMENT_PREFIX } from './representations.ts';
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender, type RoutedInput } from './serve.ts';
-import { entrypointKindOf, findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
+import { findShell, isClassShell, type Store, variesOnQuery } from './store.ts';
 
 /**
  * The runtime cache's part in answering a request: a regeneration the edge asked for beside a
@@ -94,18 +100,13 @@ export function regenerateMode(request: Request): RegenerateMode | undefined {
 }
 
 /** Whether the cache may hold a generation of the entry made at request time. */
-function regenerable(descriptor: RouteEntryDescriptor): boolean {
+function regenerable(descriptor: RouteEntryDescriptor, shell: Prerender | undefined): boolean {
+  if (shell !== undefined && descriptor.kind === 'app-route')
+    return routeBodyUsesBuildHeaders(shell);
   return descriptor.kind !== 'pages' || !isClassShell(descriptor.pathname, descriptor.route);
 }
 
-/** The kind of entry a route makes, from the entrypoint the build recorded for it. */
-export function descriptorFor(store: Store, route: string, pathname: string): RouteEntryDescriptor {
-  const entrypoint = entrypointKindOf(store, route);
-  if (entrypoint === 'pages') {
-    return { kind: 'pages', route, pathname };
-  }
-  return { kind: entrypoint === 'app-route' ? 'app-route' : 'app-page', route, pathname };
-}
+export { descriptorFor } from './generation-source.ts';
 
 /**
  * The entry the edge names: the route header, and the entry the URL's pathname is answered from
@@ -121,13 +122,9 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
     CACHE_ROUTE_HEADER,
     CACHE_ROUTE_ESCAPED_HEADER,
   );
-  if (route === undefined) {
-    return undefined;
-  }
+  if (route === undefined) return undefined;
   const handler = await nodeHandlerOf(input, route);
-  if (handler === undefined) {
-    return undefined;
-  }
+  if (handler === undefined) return undefined;
   const asked = foregroundPagesPathname(store, route, new URL(input.request.url).pathname);
   if (asked === undefined) return undefined;
   const member = input.request.headers.has(CACHE_UPGRADE_HEADER) && !isClassShell(asked, route);
@@ -138,8 +135,8 @@ async function targetOf(input: RoutedInput, store: Store): Promise<Target | unde
   if (bypassesPrerender(store, input.request, shell) || variesOnQuery(shell, route, pathname)) {
     return undefined;
   }
-  const descriptor = descriptorFor(store, route, pathname);
-  return regenerable(descriptor) ? { descriptor, handler } : undefined;
+  const descriptor = descriptorFor(store, route, pathname, input);
+  return regenerable(descriptor, shell) ? { descriptor, handler } : undefined;
 }
 
 async function jobOf(input: RoutedInput, store: Store): Promise<Job | undefined> {
@@ -158,6 +155,7 @@ function runJob(
   job: Job,
   reason: AttemptReason,
   replaces?: string | null,
+  refreshRouteData = false,
 ): Promise<RegenerationOutcome> {
   const { input, store, target } = job;
   const { descriptor } = target;
@@ -166,6 +164,7 @@ function runJob(
     findShell(store, descriptor.route, descriptor.pathname);
   const regeneration = regenerate({
     runtime: job.runtime,
+    pendingGet: descriptor.kind === 'app-route' ? job.pending : undefined,
     request: input.request,
     handler: target.handler,
     target: {
@@ -173,6 +172,7 @@ function runJob(
       isClass: generationClassShell(descriptor, shell),
       reason,
       replaces,
+      refreshRouteData,
       allowHeader: shell?.allowHeader,
       observation: observationOf(input.request),
       dataPathname:
@@ -302,16 +302,22 @@ export async function handleForeground(
   const regenerated = job.target.descriptor;
   const failed = { regenerated, regenerationFailed: true } as const;
   if (served === null) {
-    holdFirstPublish(outcome);
+    holdFirstPublish(outcome, regenerated.kind);
   } else if (outcome.kind === 'failed' && outcome.renderFailed === true) {
     return { response: undefined, outcome: outcome.kind, usual: failed };
   }
-  const data = await foregroundPagesData(input, store, regenerated, outcome);
-  const response = await answerFromJob(
-    job,
-    outcome,
-    data ?? documentWant(input, job.store, regenerated.route),
-  );
+  // The edge asks for a route body through the same foreground path as a document. Treating
+  // it as HTML replaced the handler's media type on just the response that refreshed it.
+  // Keep the visitor's search string for a private rerender. The shared key stays path-only.
+  const want: Want =
+    regenerated.kind === 'app-route'
+      ? {
+          representation: 'route-body',
+          url: regenerated.pathname + new URL(input.request.url).search,
+        }
+      : ((await foregroundPagesData(input, store, regenerated, outcome)) ??
+        documentWant(input, job.store, regenerated.route));
+  const response = await answerFromJob(job, outcome, want);
   if (served !== null && response !== undefined && failedInstead(outcome.kind, response)) {
     releaseStream(response.body, 'the generation it would have replaced answers instead');
     return { response: undefined, outcome: outcome.kind, usual: failed };
@@ -347,22 +353,8 @@ function answerableEntry(input: RoutedInput, store: Store, source: GenerationSou
   ) {
     return;
   }
-  const descriptor = descriptorFor(store, source.route, source.pathname);
-  return regenerable(descriptor) ? { runtime, descriptor } : undefined;
-}
-
-/**
- * The same entry, as the cache keys it (`keyDescriptorFor`): a pathname with a trailing slash names
- * the entry without one. The foreground regenerates the entry by the pathname the edge asked for,
- * which keeps the slash in an application that keeps its pages there (`trailingSlash`); the usual
- * path routes it without.
- */
-function sameEntry(a: RouteEntryDescriptor | undefined, b: RouteEntryDescriptor): boolean {
-  return (
-    a?.kind === b.kind &&
-    a.route === b.route &&
-    normalizeRoutePathname(a.pathname) === normalizeRoutePathname(b.pathname)
-  );
+  const descriptor = descriptorFor(store, source.route, source.pathname, input);
+  return regenerable(descriptor, shell) ? { runtime, descriptor } : undefined;
 }
 
 /**
@@ -431,7 +423,7 @@ async function answerFirstRender(
   want: Want,
 ): Promise<Response | undefined> {
   const outcome = await runJob(job, 'miss', null);
-  holdFirstPublish(outcome);
+  holdFirstPublish(outcome, job.target.descriptor.kind);
   const later = laterOf(outcome);
   if (later !== undefined) {
     return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
@@ -512,17 +504,21 @@ export async function serveFromGeneration(
     return undefined;
   }
   const { runtime, descriptor } = answerable;
-  const first = await currentGeneration(runtime, descriptor, nowMs(), input.waitUntil);
   const job: Job = { input, store, runtime, target: { descriptor, handler } };
   const want = wantOf(source);
+  const first = await initialLookup(job, source, want);
+  if (first instanceof Response) return first;
   // Only a record that came late, and only after an invalidation: everything else is answered as
   // the record it read says, with nothing more asked or waited for.
-  const late = lateLookup(job, first);
+  const late = lateLookup(job, first, source);
   const lookup = late === undefined ? first : await late;
   // One regeneration of an entry a request. A foreground one that answered nothing has had it
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
   const once = !sameEntry(input.regenerated, descriptor);
+  if (foundPrivateRoute(runtime, descriptor, lookup)) {
+    return renderPrivateRoute(input, handler, source.url);
+  }
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);
   if (lookup.kind === 'unavailable') {
     const answered = await answerUnavailable(job, lookup, { source, want, once });
@@ -553,16 +549,6 @@ export async function serveFromGeneration(
     behind();
   }
   return answer;
-}
-
-/** What a request wants of the entry `source` names. */
-function wantOf(source: GenerationSource): Want {
-  return {
-    representation: source.representation,
-    url: source.url,
-    prefetch: source.prefetch,
-    withheld: source.withheld,
-  };
 }
 
 /**
@@ -661,7 +647,8 @@ async function answerExpired(
       scheduleJob(job, 'expired', pack.header.generationId);
     });
   }
-  const outcome = await runJob(job, 'expired', pack.header.generationId);
+  const refresh = needsRouteDataRefresh(job.runtime, job.target.descriptor, current);
+  const outcome = await runJob(job, 'expired', pack.header.generationId, refresh);
   const later = laterOf(outcome);
   if (later !== undefined) {
     return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
@@ -687,8 +674,8 @@ function missedBy(job: Job, source: GenerationSource): GenerationSource['onMiss'
  * for an RSC navigation (`renderCompletedRscForVisitor`). A regeneration lets go of the record it
  * replaces as its render is made, and the isolate's next request reads the host for it: answered
  * with the build's page where that read was late, a visitor was sent a page older than the one the
- * request before them was. An entry rendered at a miss is left to the caller's render as it was,
- * and the caller is told (`onRenderLeft`): that render is the request's own, as at a miss.
+ * request before them was. A GET can still have its last fresh response (`lateRoute`).
+ * A render left to the caller is the request's own, as at a miss (`onRenderLeft`).
  */
 async function answerUnavailable(
   job: Job,
@@ -708,6 +695,8 @@ async function answerUnavailable(
   // found the entry dynamic here, and a dynamic render says nothing of the cache, as `answerMiss`
   // leaves such a look to the build's path without one.
   if (answered === undefined && once && missedBy(job, source) === 'render') {
+    if (want.representation === ROUTE_BODY)
+      return lateRoute(job, lookup, { source, want }, answerFirstRender);
     source.onRenderLeft?.();
   }
   return answered;

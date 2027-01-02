@@ -2,6 +2,17 @@ import type { Entrypoint } from '@stayingupwind/core/bundle';
 
 import { isRouteParameterKey } from './incoming.ts';
 
+/** A query as Next.js puts it into the handler URL, with one key per repeated value. */
+export function queryString(query: Readonly<Record<string, string | string[]>>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) params.append(key, item);
+  }
+  const text = params.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
 /** `value` as it is once it has been decoded one time more. */
 function percentEscaped(value: string): string {
   return value.replaceAll('%', '%25');
@@ -59,6 +70,21 @@ export function withRouteParameters(
     return search;
   }
   return search === '' ? `?${added}` : `${search}&${added}`;
+}
+
+/** A client key also named by a prefixed route parameter, including an omitted catch-all. */
+export function hasParameterCollision(query: Readonly<Record<string, unknown>>): boolean {
+  for (const key in query) {
+    if (
+      key.startsWith('nxtP') &&
+      key.length > 'nxtP'.length &&
+      Object.hasOwn(query, key) &&
+      Object.hasOwn(query, key.slice('nxtP'.length))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

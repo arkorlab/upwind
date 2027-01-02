@@ -23,7 +23,14 @@ import {
 import { findGeneration, summaryOf } from './generations.ts';
 import type { EventInput } from './history.ts';
 import { entryFits, heldBefore, takeAttemptSlot } from './quotas.ts';
-import { type AttemptRow, type EntryRow, toAttempt, toEntry, toEntryState } from './rows.ts';
+import {
+  type AttemptRow,
+  type EntryRow,
+  type ScopeRow,
+  toAttempt,
+  toEntry,
+  toEntryState,
+} from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { type Apply, record, type TxInput } from './tx.ts';
 
@@ -352,6 +359,7 @@ function finish(input: TxInput, events: readonly EventInput[]): void {
 
 interface LeaseCheck {
   readonly attempt: AttemptRow;
+  readonly scope: ScopeRow;
 }
 
 /**
@@ -384,7 +392,7 @@ function checkLease(input: TxInput, attemptId: string, fencingToken: number): Le
     record(input, events);
     return refuse('lease_expired', 'the lease has expired');
   }
-  return { attempt };
+  return { attempt, scope };
 }
 
 export function applyHeartbeat(
@@ -434,14 +442,17 @@ export interface RecordedArtifact {
  *
  * Whether the scope holds a blob already is looked up for each, by its content: asked as a set, it
  * would be every blob of the scope read again for each upload, a tenth of a second in a full one.
+ *
+ * Start from the outstanding leases. SQLite can otherwise walk the whole upload history and
+ * check ownership of each blob before finding out that its attempt has already finished.
  */
 export function reservedBytes(sql: SqlStorage, sha256: string): number {
   return sql
     .exec<{ bytes: number }>(
       `SELECT COALESCE(SUM(byte_length), 0) AS bytes FROM (
          SELECT aa.sha256, MAX(aa.byte_length) AS byte_length
-         FROM attempt_artifacts aa
-         JOIN attempts a ON a.attempt_id = aa.attempt_id
+         FROM attempts a INDEXED BY attempts_leased
+         CROSS JOIN attempt_artifacts aa ON aa.attempt_id = a.attempt_id
          WHERE a.status IN ('leased', 'uploading')
            AND aa.sha256 <> ?
            AND NOT EXISTS (
@@ -465,10 +476,7 @@ export function applyRecordArtifact(
   if (isRefusal(checked)) {
     return checked;
   }
-  const scope = requireActiveScope(sql);
-  if (isRefusal(scope)) {
-    return scope;
-  }
+  const { scope } = checked;
   const {
     addedBytes: added,
     replace,

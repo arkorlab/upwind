@@ -2,13 +2,15 @@ import type { ResolveRoutesResult } from '@next/routing';
 import {
   type Entrypoint,
   type EntrypointKind,
+  pageOfDataPathname,
   type Prerender,
   standsForClass,
 } from '@stayingupwind/core/bundle';
 import { builtNameOf, keyedParameters, requestPathOf } from '@stayingupwind/core/manifest';
 
 import { resumeUrl } from './incoming.ts';
-import { handlerQuery } from './render-query.ts';
+import { handlerQuery, hasParameterCollision, renderQuery } from './render-query.ts';
+import type { RenderParameters } from './serve.ts';
 import { prepareStaticQuery, type StaticQuery } from './static-query.ts';
 import { entrypointKindOf, findShell, type Store, unlocalizedRouteOf } from './store.ts';
 
@@ -359,6 +361,39 @@ function metadataParameters(
   return Object.fromEntries(
     Object.entries(named).map(([key, value]) => [key.slice('nxtP'.length), value]),
   );
+}
+
+/**
+ * RouteModule.prepare consumes nxtP values before restoring the original query. It loses an
+ * empty value on either side. As for an escaped catch-all, hand over the two inputs separately.
+ * Pages also compares the original URL with the merged query to remove only matching route
+ * params from req.url and resolvedUrl. A data URL names the same parameters as its page.
+ */
+export function conflictingParameters(
+  store: Store,
+  entry: Entrypoint,
+  pathname: string,
+  query: Readonly<Record<string, unknown>>,
+): RenderParameters | undefined {
+  // Pages API requests keep the matched key out of req.url even when its values differ.
+  if (entry.kind !== 'app-page' && entry.kind !== 'pages') return undefined;
+  const template = entry.pathname;
+  if (!template.includes('[')) return undefined;
+  const pages = entry.kind === 'pages';
+  // The web adapter normalizes nxtP keys before preparing the page. An empty one would
+  // erase the client's search value and a joined one would lose the segment boundaries.
+  if (entry.runtime === 'edge') {
+    if (pages || !template.includes('[...')) return undefined;
+  } else if (!hasParameterCollision(query)) return undefined;
+  const { buildId, config } = store.manifest;
+  const page = (path: string): string =>
+    pages ? (pageOfDataPathname(buildId, config.basePath, path) ?? path) : path;
+  const reading = { kind: entry.kind, built: false, all: true };
+  const named = segmentedParameters(store, page(template), page(pathname), reading);
+  if (named === undefined) return undefined;
+  const params = metadataParameters(named);
+  const search = renderQuery(query);
+  return { params, query: pages || entry.runtime === 'edge' ? { ...search, ...params } : search };
 }
 
 function queryParameters(

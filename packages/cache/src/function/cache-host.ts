@@ -1,6 +1,6 @@
 import { decodeGenerationPack, MAX_TAGS_PER_CALL, tagKindOf } from '@stayingupwind/core/cache';
 import { type ScopeRevision, TEST_CLOCK_HEADER } from '@stayingupwind/core/paas';
-import { fromBase64 } from '@stayingupwind/core/util';
+import { fromBase64, toBase64 } from '@stayingupwind/core/util';
 import {
   CACHE_GATEWAY_URL_BINDING,
   CACHE_INTERNAL_ORIGIN,
@@ -14,10 +14,12 @@ import {
   type CommitArtifact as GatewayCommitArtifact,
   type CommitOutput as GatewayCommitOutput,
   type CommitRequest as GatewayCommitRequest,
+  MAX_FIRST_GET_BYTES,
   type CurrentGenerationSummary,
   type DataGetResponse,
   type DataSetRequest,
   type InvalidateResponse as GatewayInvalidateResponse,
+  type StartAttemptResponse,
 } from '@stayingupwind/host/cache';
 import {
   type ArtifactUpload,
@@ -46,11 +48,14 @@ import {
   type UploadedArtifact,
 } from '@stayingupwind/runtime/cache-host';
 
+import { publishedCommit } from '../published-commit.ts';
 import { behindResponse, type FunctionCacheNaming } from './artifacts.ts';
 import { DataCopies } from './data-copies.ts';
+import { requestedEntryId } from './entry-identity.ts';
 import { Gateway } from './gateway.ts';
 import { RecordCopies } from './record-copies.ts';
 import { ScopeBeacon } from './scope-beacon.ts';
+import { ScopePresence } from './scope-presence.ts';
 
 /**
  * A host's cache, as the runtime of a deployment's Worker is given it.
@@ -172,6 +177,27 @@ function committedArtifact(artifact: CommitArtifact): GatewayCommitArtifact {
 /** One output as the gateway names it: the runtime's own fields, with its artifacts mapped. */
 function committedOutput(output: CommitOutput): GatewayCommitOutput {
   return { ...output, artifacts: output.artifacts.map((artifact) => committedArtifact(artifact)) };
+}
+
+function commitOf(
+  request: Omit<CommitRequest, 'fencingToken'>,
+): Omit<GatewayCommitRequest, 'fencingToken'> {
+  const { generation } = request;
+  return {
+    ...viewOf(request),
+    generation: {
+      cacheTimestamp: generation.cacheTimestamp,
+      producedAt: generation.producedAt,
+      policy: generation.policy,
+      status: generation.status,
+      headers: generation.headers,
+      tags: [...generation.tags],
+      outputs: generation.outputs.map((output) => committedOutput(output)),
+      dependencies: [...DEPENDENCIES],
+      dependencyCoverage: DEPENDENCY_COVERAGE,
+      producer: { kind: 'attempt', reason: generation.reason },
+    },
+  };
 }
 
 /** The entry's current generation as the gateway sums it up, as the runtime reads it. */
@@ -308,6 +334,9 @@ class GatewayHost implements CacheHost {
    * that the bound lets go only of leases long out.
    */
   readonly #leased = new Map<string, LeaseHeld>();
+  readonly #presence = new ScopePresence();
+  readonly entryIdFor = requestedEntryId;
+  readonly maxFirstGetBytes = MAX_FIRST_GET_BYTES;
 
   constructor(gateway: Gateway, copies: Copies) {
     this.#gateway = gateway;
@@ -403,16 +432,61 @@ class GatewayHost implements CacheHost {
     }
   }
 
+  async #committedRecord(
+    leasedEntryId: string | undefined,
+    committed: Awaited<ReturnType<Gateway['commit']>>,
+  ): Promise<CommitOutcome> {
+    if (committed.kind !== 'published') {
+      // Which refusal it was is the gateway's word, and is logged rather than acted on.
+      return { kind: 'refused', reason: committed.kind };
+    }
+    const record = publishedRecord(committed.record);
+    const entryId = record?.entryId ?? leasedEntryId;
+    if (record === undefined) {
+      // A copy of an earlier generation than this one would answer a read KV is behind on although
+      // the authority holds this one, and a copy of this one may hold its record from before a
+      // change that has rewritten it since — an invalidation's, which is why no record came back:
+      // both go, up to the revision the authority says the record stands at. A copy of that
+      // record, or a later one, which another commit may have handed back meanwhile, stays; where
+      // the authority says none, every copy of this generation goes.
+      if (entryId !== undefined) {
+        const than =
+          committed.recordRevision === undefined
+            ? { seq: committed.seq + 1, revision: 0 }
+            : { seq: committed.seq, revision: committed.recordRevision };
+        await this.#records?.drop(entryId, than);
+      }
+    } else {
+      await this.#records?.keep(record.entryId, record.bytes, record);
+    }
+    return publishedCommit(committed, record?.bytes);
+  }
+
+  absentFromScope(entryId: string, holdMs: number): boolean {
+    return this.#presence.absent(entryId, holdMs);
+  }
+
   async startAttempt(request: AttemptRequest): Promise<AttemptOutcome> {
-    const answer = await this.#gateway.startAttempt({
-      entry: request.entry,
-      reason: request.reason,
-      // The gateway records what produced a generation; for the runtime that is always an attempt.
-      producer: { kind: 'attempt', reason: request.reason },
-      ...(request.observation !== undefined && { observation: request.observation }),
-      ...(request.replaces !== undefined && { replaces: request.replaces }),
-    });
-    if (answer.kind === 'leased') {
+    const survey = this.#presence.ask(request);
+    const first = request.firstGet;
+    let answer: StartAttemptResponse | undefined;
+    try {
+      answer = await this.#gateway.startAttempt({
+        ...(first !== undefined && {
+          firstGet: { commit: commitOf(first.commit), body: toBase64(first.body) },
+        }),
+        ...(survey !== undefined && { includeEntrySuffixes: true }),
+        entry: request.entry,
+        reason: request.reason,
+        // The gateway records what produced a generation; for the runtime that is always an attempt.
+        producer: { kind: 'attempt', reason: request.reason },
+        ...(request.observation !== undefined && { observation: request.observation }),
+        ...(request.replaces !== undefined && { replaces: request.replaces }),
+      });
+    } finally {
+      this.#presence.note(answer, survey);
+    }
+    if (answer.kind === 'leased' && answer.completed === undefined) {
       this.#remember(answer.attemptId, { entryId: answer.entryId, seq: answer.current?.seq ?? 0 });
     }
     // The record of a later generation than the one judged, where the gateway handed it back: the
@@ -421,6 +495,9 @@ class GatewayHost implements CacheHost {
     return answer.kind === 'leased'
       ? {
           kind: 'leased',
+          ...(answer.completed !== undefined && {
+            completed: await this.#committedRecord(answer.entryId, answer.completed),
+          }),
           attemptId: answer.attemptId,
           entryId: answer.entryId,
           fencingToken: answer.fencingToken,
@@ -450,49 +527,13 @@ class GatewayHost implements CacheHost {
   }
 
   async commit(attemptId: string, request: CommitRequest): Promise<CommitOutcome> {
-    const { generation } = request;
     const lease = this.#leased.get(attemptId);
     this.#leased.delete(attemptId);
     const committed = await this.#committed(attemptId, lease, {
+      ...commitOf(request),
       fencingToken: request.fencingToken,
-      ...viewOf(request),
-      generation: {
-        cacheTimestamp: generation.cacheTimestamp,
-        producedAt: generation.producedAt,
-        policy: generation.policy,
-        status: generation.status,
-        headers: generation.headers,
-        tags: [...generation.tags],
-        outputs: generation.outputs.map((output) => committedOutput(output)),
-        dependencies: [...DEPENDENCIES],
-        dependencyCoverage: DEPENDENCY_COVERAGE,
-        producer: { kind: 'attempt', reason: generation.reason },
-      },
     });
-    if (committed.kind !== 'published') {
-      // Which refusal it was is the gateway's word, and is logged rather than acted on.
-      return { kind: 'refused', reason: committed.kind };
-    }
-    const record = publishedRecord(committed.record);
-    const entryId = record?.entryId ?? lease?.entryId;
-    if (record === undefined) {
-      // A copy of an earlier generation than this one would answer a read KV is behind on although
-      // the authority holds this one, and a copy of this one may hold its record from before a
-      // change that has rewritten it since — an invalidation's, which is why no record came back:
-      // both go, up to the revision the authority says the record stands at. A copy of that
-      // record, or a later one, which another commit may have handed back meanwhile, stays; where
-      // the authority says none, every copy of this generation goes.
-      if (entryId !== undefined) {
-        const than =
-          committed.recordRevision === undefined
-            ? { seq: committed.seq + 1, revision: 0 }
-            : { seq: committed.seq, revision: committed.recordRevision };
-        await this.#records?.drop(entryId, than);
-      }
-      return { kind: 'published', generationId: committed.generationId };
-    }
-    await this.#records?.keep(record.entryId, record.bytes, record);
-    return { kind: 'published', generationId: committed.generationId, record: record.bytes };
+    return this.#committedRecord(lease?.entryId, committed);
   }
 
   async fail(attemptId: string, request: FailRequest): Promise<void> {
@@ -512,8 +553,12 @@ class GatewayHost implements CacheHost {
   }
 
   /** The data center's copy of a record a commit of this Function wrote, where it is later. */
-  async readNewerRecord(entryId: string, than: number): Promise<Uint8Array | undefined> {
-    return await this.#records?.find(entryId, than);
+  async readNewerRecord(
+    entryId: string,
+    than: number,
+    mode?: 'checked',
+  ): Promise<Uint8Array | undefined> {
+    return await this.#records?.find(entryId, than, mode);
   }
 
   readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {

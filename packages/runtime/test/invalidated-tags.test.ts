@@ -5,9 +5,12 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  parsePublishedRoutes,
+  PUBLISHED_ROUTES_HEADER,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '../../core/src/paas/protocol.ts';
+import { createId } from '../../core/src/util/id.ts';
 import { InvalidatedTags, requestContextFor, withRequestContext } from '../src/cache/context.ts';
 import { configureCacheHandlers, useCacheHandler } from '../src/cache/handlers.ts';
 import { createCacheRuntime } from '../src/cache/runtime.ts';
@@ -175,6 +178,49 @@ describe('what a request invalidated at once', () => {
     expect(told.headers.get(INVALIDATED_REVISION_HEADER)).toBe('12');
     expect(quiet.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
     expect(quiet.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
+  });
+
+  it('keeps published GETs independent of invalidations with or without revisions', () => {
+    const invalidated = new InvalidatedTags();
+    invalidated.add(['posts'], 5);
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 7 });
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111112', revision: 9 });
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 6 });
+    const routes = '7:ent_111111111111111111111,9:ent_111111111111111111112';
+    const { headers } = withInvalidatedTags(new Response('ok'), invalidated);
+    expect(headers.get(INVALIDATED_TAGS_HEADER)).toBe('posts');
+    expect(headers.get(INVALIDATED_REVISION_HEADER)).toBe('5');
+    expect(headers.get(PUBLISHED_ROUTES_HEADER)).toBe(routes);
+    invalidated.add(['legacy'], undefined);
+    const later = withInvalidatedTags(new Response('ok'), invalidated);
+    expect(later.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
+    expect(later.headers.get(PUBLISHED_ROUTES_HEADER)).toBe(routes);
+  });
+
+  it('keeps the most recent GET revisions under the same pressure as the edge', () => {
+    const invalidated = new InvalidatedTags();
+    const ids = Array.from({ length: 1025 }, () => createId('ent'));
+    for (const [revision, entryId] of ids.entries())
+      invalidated.retireBefore({ entryId, revision });
+    const { headers } = withInvalidatedTags(new Response('ok'), invalidated);
+    const value = headers.get(PUBLISHED_ROUTES_HEADER) ?? '';
+    expect(value.length).toBeGreaterThan(8192);
+    expect(parsePublishedRoutes(value)).toStrictEqual(
+      new Map(ids.map((id, i) => [id, i] as const).slice(1)),
+    );
+    expect(headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+  });
+
+  it('takes publication headers only from the runtime', () => {
+    const headers = { [PUBLISHED_ROUTES_HEADER]: '10:posts' };
+    const invalidated = new InvalidatedTags();
+    const quiet = withInvalidatedTags(new Response('ok', { headers }), invalidated);
+    expect(quiet.headers.has(PUBLISHED_ROUTES_HEADER)).toBe(false);
+    invalidated.retireBefore({ entryId: 'ent_111111111111111111111', revision: 7 });
+    const told = withInvalidatedTags(new Response('ok', { headers }), invalidated);
+    expect(told.headers.get(PUBLISHED_ROUTES_HEADER)).toBe('7:ent_111111111111111111111');
+    expect(told.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+    expect(told.headers.has(INVALIDATED_REVISION_HEADER)).toBe(false);
   });
 
   it('names no revision once one of its invalidations came without one', () => {

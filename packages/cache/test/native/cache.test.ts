@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
 import {
@@ -15,7 +16,7 @@ import {
   type CommitRequest,
   type AttemptOutcome,
 } from '@stayingupwind/runtime/cache-host';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNativeCache, type NativeCache } from '../../src/native/index.ts';
 
@@ -229,6 +230,48 @@ describe('native cache', () => {
     reason: 'miss' as const,
   };
 
+  it('rules out a new route locally only until a grant, including after restart', async () => {
+    const { directory, cache, host } = await openCache();
+    const entry = { kind: 'app-route', route: '/daily/[id]', pathname: '/daily/one' } as const;
+    const { entryId } = await deriveEntry('native-test', entry);
+    expect(host.absentFromScope?.(entryId, 5000)).toBe(true);
+    const grant = leaseOf(await host.startAttempt({ ...route, entry }));
+    expect(host.absentFromScope?.(grant.entryId, 5000)).toBe(false);
+    await cache.close();
+    expect(host.absentFromScope?.('another entry', 5000)).toBe(false);
+    const next = await openCache(directory);
+    expect(next.host.absentFromScope?.(entryId, 5000)).toBe(false);
+    expect(next.host.absentFromScope?.('another entry', 5000)).toBe(true);
+  });
+
+  it('reads both absent and published records without queuing behind SQLite writes', async () => {
+    const { host, cache } = await openCache();
+    const winner = leaseOf(await host.startAttempt(route));
+    const commit = await generation(host, winner.attemptId, winner.fencingToken);
+    await expect(host.commit(winner.attemptId, commit)).resolves.toMatchObject({
+      kind: 'published',
+    });
+    const sent = vi.spyOn(Worker.prototype, 'postMessage');
+    try {
+      await expect(host.readRecord('missing')).resolves.toBeUndefined();
+      const bytes = await host.readRecord(winner.entryId);
+      expect(packOf(bytes ?? new Uint8Array()).header.entryId).toBe(winner.entryId);
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      sent.mockRestore();
+    }
+    const cancel = new AbortController();
+    const reading = host.readRecord(winner.entryId, cancel.signal);
+    cancel.abort();
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(host.readRecord(winner.entryId, cancel.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    const closing = cache.close();
+    await expect(host.readRecord(winner.entryId)).rejects.toThrow('native cache is closing');
+    await closing;
+  });
+
   it('competing regeneration gets one lease and all outputs publish together', async () => {
     const { host } = await openCache();
     const attempts = await Promise.all([host.startAttempt(route), host.startAttempt(route)]);
@@ -263,6 +306,62 @@ describe('native cache', () => {
     expect(new TextDecoder().decode(await host.readArtifact(rsc?.artifactId ?? ''))).toBe(
       'RSC output',
     );
+  });
+
+  it('reports a large manual GET’s record revision without copying the body into the receipt', async () => {
+    const { host } = await openCache();
+    const pathname = '/data.csv';
+    const lease = leaseOf(
+      await host.startAttempt({
+        entry: { kind: 'app-route', route: pathname, pathname },
+        reason: 'manual',
+      }),
+    );
+    const { attemptId, fencingToken } = lease;
+    const bytes = new Uint8Array(5 * 1024 * 1024).fill(97);
+    const contentType = 'text/csv';
+    const headers = { 'content-type': contentType };
+    const body = await host.uploadArtifact({
+      attemptId,
+      fencingToken,
+      role: 'route-body',
+      bytes,
+      contentType,
+    });
+    const result = await host.commit(attemptId, {
+      fencingToken,
+      observedTagRevision: 0,
+      heldTagRevisions: {},
+      generation: {
+        cacheTimestamp: Date.now(),
+        producedAt: Date.now(),
+        reason: 'manual',
+        policy: policyFromBuild({ initialRevalidate: 60, initialExpiration: 600 }),
+        status: 200,
+        headers,
+        tags: [],
+        outputs: [
+          {
+            representationKey: 'route-body',
+            pathname,
+            status: 200,
+            headers,
+            compute: 'static',
+            response: 'complete',
+            htmlSize: null,
+            artifacts: [{ ...body, role: 'route-body', contentType }],
+          },
+        ],
+      },
+    });
+    const record = packOf((await host.readRecord(lease.entryId)) ?? new Uint8Array());
+    expect(record.html.byteLength).toBe(bytes.byteLength);
+    expect(result).toStrictEqual({
+      kind: 'published',
+      generationId: record.header.generationId,
+      recordRevision: record.header.revision,
+      standing: true,
+    });
   });
 
   it('a render cannot publish with a lost fencing token or a pre-invalidation tag view', async () => {

@@ -1,4 +1,4 @@
-// eslint-disable-next-line no-restricted-imports, import-x/no-nodejs-modules -- Function-only: its runtime already requires native Node hashes for bounded key state.
+// eslint-disable-next-line no-restricted-imports, import-x/no-nodejs-modules -- Both the Function and native server have Node hashes. The authority uses core instead.
 import { createHash } from 'node:crypto';
 
 import {
@@ -12,7 +12,8 @@ import { formatId, ID_PAYLOAD_BITS } from '@stayingupwind/core/util';
 const BINARY_RADIX = 2n;
 const ID_MODULUS = BINARY_RADIX ** BigInt(ID_PAYLOAD_BITS);
 
-function digestOf(text: string): string {
+/** The same UTF-8 SHA-256 as core, without an async step before a local read. */
+export function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 

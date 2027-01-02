@@ -16,6 +16,7 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MISDIRECTED_STATUS,
+  publishedRoutesValue,
 } from '@stayingupwind/core/paas';
 import { seedRouteFor } from '@stayingupwind/host/bundle';
 import type { HostCredentials } from '@stayingupwind/host/credentials';
@@ -30,6 +31,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /* eslint import-x/no-relative-packages: "off" -- Exercise the host's existing real seed fixture, without a production test export. */
 import { shellBundle } from '../../host/test/shared-shell-fixture.ts';
+import { condemnationOf, takePublishedRoutes } from '../src/cache/condemned.ts';
 import { triggerDetached } from '../src/cache/regenerate.ts';
 import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { routeHostedBody } from '../src/handlers/route-body.ts';
@@ -1316,6 +1318,69 @@ describe('the host serves complete route-body generations', () => {
 
     expect(test.dispatch).toHaveBeenCalledTimes(1);
   });
+
+  it('retires only the published entries even past the tag count and header limits', async () => {
+    const test = await fixture();
+    const { memory } = test.edge.runtime;
+    const { entryId } = test.pack.header;
+    const routes = new Map(
+      await Promise.all(
+        Array.from({ length: 300 }, async (_, index) => {
+          const other = await deriveEntry(SCOPE, {
+            kind: 'app-route',
+            route: '/daily/[id]',
+            pathname: `/daily/${String(index)}`,
+          });
+          return [other.entryId, index + 3] as const;
+        }),
+      ),
+    );
+    takePublishedRoutes(memory, SCOPE, publishedRoutesValue(routes));
+    expect(memory.generations.get(test.key)?.pack).toBe(test.pack);
+    const original = await test.serve();
+    expect(new Uint8Array(await original.arrayBuffer())).toStrictEqual(BODY);
+    expect(test.dispatch).not.toHaveBeenCalled();
+
+    const batch = new Map([[entryId, 2], ...routes]);
+    takePublishedRoutes(memory, SCOPE, publishedRoutesValue(batch));
+    expect(memory.generations.get(test.key)).toBeUndefined();
+    expect(condemnationOf(memory, test.pack)).toBe('expired');
+    expect(
+      condemnationOf(memory, { ...test.pack, header: { ...test.pack.header, revision: 2 } }),
+    ).toBeUndefined();
+    // KV can still return the earlier build after the isolate dropped it.
+    const updated = await test.serve();
+    expect(new Uint8Array(await updated.arrayBuffer())).toStrictEqual(REPLACEMENT);
+    expect(test.dispatch).toHaveBeenCalledTimes(1);
+    await test.drain();
+  });
+
+  it.each(['*', 'unreadable'])(
+    'reads the published GET past an absence after a %s receipt',
+    async (value) => {
+      const test = await fixture();
+      const { memory } = test.edge.runtime;
+      const page = kvGenerationKey(SCOPE, 'member');
+      memory.absentRecords.set(page, NOW);
+      await runtimeBodyType(test, 'image/png');
+      // Even an absence under the GET's own key cannot stand in for its record.
+      memory.absentRecords.set(test.key, NOW);
+      memory.generations.set(
+        test.key,
+        { pack: test.pack, readAt: NOW, bytes: test.record.byteLength },
+        test.record.byteLength,
+      );
+      takePublishedRoutes(memory, SCOPE, value);
+      expect(memory.generations.get(test.key)).toBeUndefined();
+      const response = await test.serve();
+      expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(BODY);
+      expect(memory.generations.get(test.key)?.pack.header.revision).toBe(2);
+      expect(test.dispatch).not.toHaveBeenCalled();
+      expect(memory.absentRecords.get(page)).toBe(NOW);
+      expect(memory.invalidations.absencesHeldFrom(SCOPE)).toBeUndefined();
+      await test.drain();
+    },
+  );
 
   it('honours an at-once tag invalidation before the time deadline', async () => {
     const test = await fixture();

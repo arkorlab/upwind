@@ -1,6 +1,9 @@
+import type { RouteEntryKind } from '@stayingupwind/core/cache';
+
 import {
   answerFromPublishing,
   answerFromRender,
+  renderPrivateRoute,
   renderForVisitor,
   type Want,
   withOutcome,
@@ -23,14 +26,17 @@ export function publishOf(outcome: RegenerationOutcome): Promise<unknown> | unde
 }
 
 /**
- * Hold the answer's end for the publish of an entry's first generation, as for the request's other
+ * Hold the answer's end for the publish of a page's first generation, as for the request's other
  * writes (`RequestWrites`): a request made once it was read whole reads the generation published,
  * rather than finding none and rendering a page of its own. An expired entry's regeneration holds
  * no answer so: the generation before it is there to be judged, and a publish behind a broad
  * invalidation waits for that invalidation's records to be rewritten first — a page held open for
  * it is one the browser has not finished loading, prefetching about it, for as long as the hold.
  */
-export function holdFirstPublish(outcome: RegenerationOutcome): void {
+export function holdFirstPublish(outcome: RegenerationOutcome, kind: RouteEntryKind): void {
+  // A GET's first render is retained in the publishing budget while waitUntil owns its
+  // publication. A client parsing the JSON needs the last byte just as much as the first.
+  if (kind === 'app-route') return;
   // A request answered from a render this isolate is publishing of the entry waits for that
   // publish as the request the render was made for does: its answer is the first generation's too.
   const published = publishOf(outcome);
@@ -59,7 +65,9 @@ export async function answerFromJob(
     return answered === undefined ? undefined : withOutcome(answered, 'accepted');
   }
   if (outcome.kind === 'skipped') {
-    return undefined;
+    return outcome.privateRoute === true
+      ? renderPrivateRoute(job.input, job.target.handler, want.url)
+      : undefined;
   }
   // The render this isolate is publishing of the entry, or has just published: the page the requests
   // after its publish are answered with, already made.

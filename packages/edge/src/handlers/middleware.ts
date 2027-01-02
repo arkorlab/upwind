@@ -99,9 +99,8 @@ export interface MiddlewareContinued extends Extract<
   { readonly kind: 'continue' }
 > {
   /**
-   * The status the middleware gave a rewrite on the request's own origin, where it gave one other
-   * than 200: `NextResponse.rewrite(url, { status: 404 })`. Next.js's router puts the middleware's
-   * status on the response before the route it rewrote to renders, and a route that sets none of
+   * The non-200 status of `NextResponse.next` or a same-origin rewrite. Next.js's router puts the
+   * middleware's status on the response before the route renders, and a route that sets none of
    * its own answers under it (`res.statusCode = middlewareRes.status`, in
    * `server/lib/router-utils/resolve-routes.ts`). A Function told the middleware ran is told this
    * beside it (`MIDDLEWARE_REWRITE_STATUS_HEADER`), and answers under it without running it again.
@@ -157,7 +156,6 @@ export function middlewareFailedReason(cause: MiddlewareFailure): string {
   return `middleware-failed;cause=${cause}`;
 }
 const MAX_REASON_LENGTH = 200;
-const REWRITE_HEADER = 'x-middleware-rewrite';
 const SET_COOKIE_HEADER = 'set-cookie';
 const CONTENT_TYPE_HEADER = 'content-type';
 const HTTP_OK = 200;
@@ -168,17 +166,10 @@ function describe(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, MAX_REASON_LENGTH);
 }
 
-/**
- * What the middleware decided, with the status it gave a rewrite where that is not 200
- * (`rewriteStatus`): any rewrite on the request's own origin, its path changed or not, as
- * `@next/routing` reads one.
- */
+/** Both kinds of continuation carry the status under which the route renders. */
 function decided(result: MiddlewareResult, response: Response): MiddlewareOutcome {
   if (result.kind !== 'continue') return result;
-  const rewriteStatus =
-    response.status !== HTTP_OK && response.headers.has(REWRITE_HEADER)
-      ? response.status
-      : undefined;
+  const rewriteStatus = response.status === HTTP_OK ? undefined : response.status;
   const routeBodyPrivate = connectionRefusesSharing(response.headers);
   if (rewriteStatus === undefined && !routeBodyPrivate) return result;
   return {

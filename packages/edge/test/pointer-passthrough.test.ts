@@ -13,13 +13,18 @@ import {
   MIDDLEWARE_DONE_HEADER,
   MISDIRECTED_STATUS,
   parseScopeRevision,
+  PUBLISHED_ROUTES_HEADER,
   REGENERATE_HEADER,
   SCOPE_REVISION_HEADER,
   scopeRevisionValue,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
-import { EDGE_DEBUG_HEADER, NEXT_RESUME_HEADER } from '@stayingupwind/core/request';
+import {
+  EDGE_DEBUG_HEADER,
+  NEXT_RESUME_HEADER,
+  VALIDATION_HEADER,
+} from '@stayingupwind/core/request';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -204,7 +209,7 @@ describe('passthrough before unused pointer reads', () => {
   it.each([
     { state: 'pending', read: pendingManifest, before: undefined, provisional: 7 },
     { state: 'available', read: availableManifest, before: 7, provisional: undefined },
-  ])('keeps action invalidations when the manifest is $state', async (example) => {
+  ])('keeps both response bounds with a $state manifest', async (example) => {
     const site = await seedSite({ document: pprDocument() });
     const manifest = Promise.withResolvers<Lookup<ProjectManifest>>();
     const policy = Promise.withResolvers<PolicyLookup>();
@@ -221,7 +226,11 @@ describe('passthrough before unused pointer reads', () => {
       dispatchApp: () => {
         return Promise.resolve(
           new Response('updated', {
-            headers: { [INVALIDATED_TAGS_HEADER]: 'posts', [INVALIDATED_REVISION_HEADER]: '7' },
+            headers: {
+              [INVALIDATED_TAGS_HEADER]: 'posts',
+              [INVALIDATED_REVISION_HEADER]: '7',
+              [PUBLISHED_ROUTES_HEADER]: '9:ent_111111111111111111111',
+            },
           }),
         );
       },
@@ -252,6 +261,7 @@ describe('passthrough before unused pointer reads', () => {
 
       await expect(response.text()).resolves.toBe('updated');
       expect(response.headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
+      expect(response.headers.has(PUBLISHED_ROUTES_HEADER)).toBe(false);
       // A later request may finish its own manifest read first. The deployment's own scope
       // must already reject its older generations before this Action returns to its caller.
       expect(
@@ -267,7 +277,15 @@ describe('passthrough before unused pointer reads', () => {
       await waitOnExecutionContext(ctx);
     }
 
-    expect(runtime.memory.invalidations.of('scope-of-the-manifest')?.tags.get('posts')).toBe(7);
+    const { invalidations } = runtime.memory;
+    expect(invalidations.of('scope-of-the-manifest')?.tags.get('posts')).toBe(7);
+    const { publishedRoutes } = runtime.memory;
+    const entryId = 'ent_111111111111111111111';
+    expect([
+      publishedRoutes.revisionOf('scope-of-the-manifest', entryId),
+      publishedRoutes.revisionOf(site.pointer.app!.deploymentId, entryId),
+    ]).toStrictEqual([9, undefined]);
+    expect(invalidations.responseRevisionOf('scope-of-the-manifest')?.revision).toBe(7);
   });
 
   it.each([
@@ -986,6 +1004,56 @@ describe('passthrough before unused pointer reads', () => {
       await waitOnExecutionContext(ctx);
     }
   });
+
+  it.each(['GET', 'HEAD'])(
+    'forwards a plain %s once without changing the visitor request or losing cancellation',
+    async (method) => {
+      const controller = new AbortController();
+      const visitor = new Request('https://site.example/daily/new?view=text', {
+        method,
+        headers: {
+          cookie: 'selection=blue',
+          [VALIDATION_HEADER]: 'client',
+          [SCOPE_REVISION_HEADER]: 'client',
+        },
+        signal: controller.signal,
+      });
+      const sent: Request[] = [];
+      const runtime = standaloneRuntime(env, {
+        memory: createEdgeMemory(() => Date.now()),
+        dispatchApp: (_script, request) => {
+          sent.push(request);
+          return Promise.resolve(new Response(null));
+        },
+      });
+      takeInvalidation(runtime.memory, 'deployment', { value: 'daily', bound: '7' });
+      const response = await handlePassthrough({
+        request: visitor,
+        forwarding: { previewDomain: 'example', previewHost: 'site.example', clientIp: undefined },
+        app: { scriptName: 'site', deploymentId: 'deployment' },
+        runtime,
+        host: standaloneHost(env),
+        reason: 'route-not-proved',
+      });
+      expect(response.status).toBe(200);
+      expect(sent).toHaveLength(1);
+      const forwarded = sent[0]!;
+      expect(forwarded).not.toBe(visitor);
+      expect({ method: forwarded.method, url: forwarded.url }).toStrictEqual({
+        method,
+        url: visitor.url,
+      });
+      expect({
+        cookie: forwarded.headers.get('cookie'),
+        validation: forwarded.headers.get(VALIDATION_HEADER),
+        scope: parseScopeRevision(forwarded.headers.get(SCOPE_REVISION_HEADER))?.revision,
+      }).toStrictEqual({ cookie: 'selection=blue', validation: null, scope: 7 });
+      expect(visitor.headers.get(VALIDATION_HEADER)).toBe('client');
+      expect(visitor.headers.get(SCOPE_REVISION_HEADER)).toBe('client');
+      controller.abort();
+      expect(forwarded.signal.aborted).toBe(true);
+    },
+  );
 
   it.each([true, false])(
     'preserves the rewritten GET with published placement=%s',

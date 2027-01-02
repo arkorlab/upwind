@@ -2,7 +2,7 @@ import { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import { Socket } from 'node:net';
 
-import type { Entrypoint, Route } from '@stayingupwind/core/bundle';
+import type { Entrypoint, Prerender, Route } from '@stayingupwind/core/bundle';
 import { modifyRouteRegex } from 'next/dist/lib/redirect-status.js';
 import { defaultConfig } from 'next/dist/server/config-shared.js';
 import { stripInternalQueries } from 'next/dist/server/internal-utils.js';
@@ -13,6 +13,7 @@ import { getNamedRouteRegex } from 'next/dist/shared/lib/router/utils/route-rege
 import { describe, expect, it, vi } from 'vitest';
 
 import { dropRouteParameterKeys } from '../src/incoming.ts';
+import { hasParameterCollision } from '../src/render-query.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { resolvedOf } from '../src/routing.ts';
 import { baseRequestMeta, type RoutedInput } from '../src/serve.ts';
@@ -188,8 +189,8 @@ class PreparedRoute extends RouteModule {
   }
 }
 
-/** The parameters and the query the handler reads. */
-async function readBy(built: Built, path: string) {
+/** The URL and original query Next.js uses for asPath and resolvedUrl, beside the handler inputs. */
+async function preparedFor(built: Built, path: string) {
   const { input, resolved } = await handedOver(built, path);
   const request = new IncomingMessage(new Socket());
   request.url = resolved.url;
@@ -204,8 +205,171 @@ async function readBy(built: Built, path: string) {
   }
   const query = { ...prepared.query };
   stripInternalQueries(query);
-  return { params: prepared.params, query };
+  return {
+    params: prepared.params,
+    query,
+    originalQuery: prepared.originalQuery,
+    url: request.url,
+  };
 }
+
+async function readBy(built: Built, path: string) {
+  const { params, query } = await preparedFor(built, path);
+  return { params, query };
+}
+
+describe('search keys that also name dynamic segments', () => {
+  it('considers only the keys of the query itself', () => {
+    const query = Object.create({ nxtPid: 'sale' }) as Record<string, string>;
+    query['id'] = '';
+    expect(hasParameterCollision(query)).toBe(false);
+    query['nxtPid'] = 'sale';
+    expect(hasParameterCollision(query)).toBe(true);
+  });
+
+  it('recovers the template of a prerendered member before checking for a collision', () => {
+    const route = '/shop/[category]';
+    const pathname = '/shop/sale';
+    const member: Prerender = { route, pathname, id: pathname, parentOutputId: route, groupId: 1 };
+    const store = {
+      ...deployment({ route, kind: 'app-page' }),
+      prerendersByPathname: new Map([[pathname, member]]),
+    };
+    const target = { pathname, query: { category: '', nxtPcategory: 'sale' } };
+    const asked = { url: new URL('/shop/sale?category=', ORIGIN), rewrite: undefined };
+    expect(resolvedOf(store, pathname, target, asked).parameters).toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '' },
+    });
+  });
+
+  it('uses the page parameters for a Pages data request', () => {
+    const route = '/report/[category]';
+    const store = deployment({ route, kind: 'pages' });
+    const pathname = `/_next/data/${BUILD_ID}/report/sale.json`;
+    const query = { category: 'books', nxtPcategory: 'sale', sort: 'new' };
+    const asked = { url: new URL(pathname, ORIGIN), rewrite: undefined };
+    expect(resolvedOf(store, route, { pathname, query }, asked).parameters).toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: 'sale', sort: 'new' },
+    });
+  });
+
+  it.each([
+    {
+      path: '/search?category=books&sort=new',
+      params: {},
+      query: { category: 'books', sort: 'new' },
+    },
+    {
+      path: '/search?category=books&category=music',
+      params: {},
+      query: { category: ['books', 'music'] },
+    },
+    {
+      path: '/search/sale?category=books',
+      params: { category: ['sale'] },
+      query: { category: 'books' },
+    },
+    { path: '/search/sale?category=index', params: { category: ['sale'] }, query: {} },
+  ])(
+    'prepares optional catch-all $path independently of its query',
+    async ({ path, params, query }) => {
+      const route = '/search/[[...category]]';
+      await expect(readBy({ route, kind: 'app-page' }, path)).resolves.toStrictEqual({
+        params,
+        query,
+      });
+    },
+  );
+
+  it('keeps an empty search value beside a required segment', async () => {
+    const built: Built = { route: '/shop/[category]', kind: 'app-page' };
+    await expect(readBy(built, '/shop/sale?category=&sort=new')).resolves.toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '', sort: 'new' },
+    });
+  });
+
+  it.each([
+    { path: '/search?category=books', categories: ['books'], params: {} },
+    {
+      path: '/discover?category=books&category=music',
+      categories: ['books', 'music'],
+      params: {},
+      feature: 'test',
+    },
+    {
+      path: '/search/paper?category=books',
+      categories: ['paper'],
+      params: { category: ['paper'] },
+    },
+    {
+      path: '/search/paper/pen',
+      categories: ['paper', 'pen'],
+      params: { category: ['paper', 'pen'] },
+    },
+    {
+      path: '/search/a%2Fb/pen?category=books',
+      categories: ['a/b', 'pen'],
+      params: { category: ['a/b', 'pen'] },
+    },
+  ])(
+    'hands the edge App Router the query of runEdgeFunction for $path',
+    async ({ path, categories, feature, params }) => {
+      const built: Built = {
+        route: '/search/[[...category]]',
+        kind: 'app-page',
+        runtime: 'edge',
+        rewrites: [{ source: '/discover', destination: '/search?feature=test' }],
+      };
+      const { input, resolved } = await handedOver(built, path);
+      expect(baseRequestMeta(input)['params']).toStrictEqual(params);
+      const url = new URL(resolved.url, ORIGIN);
+      expect(url.pathname).toBe(new URL(path, ORIGIN).pathname);
+      expect(url.searchParams.has('nxtPcategory')).toBe(false);
+      expect(url.searchParams.getAll('category')).toStrictEqual(categories);
+      expect(url.searchParams.get('feature')).toBe(feature ?? null);
+    },
+  );
+
+  it('leaves the Pages API URL normalization to its own handler', async () => {
+    const built: Built = { route: '/api/report/[category]', kind: 'pages-api' };
+    const result = await preparedFor(built, '/api/report/sale?category=books&sort=new');
+    expect(result.params).toStrictEqual({ category: 'sale' });
+    expect(result.url).toBe('/api/report/sale?sort=new');
+  });
+
+  it('preserves an empty search key and the query supplied by a configured rewrite', async () => {
+    const built: Built = {
+      route: '/shop/[category]',
+      kind: 'app-page',
+      rewrites: [{ source: '/visit/:category', destination: '/shop/:category?feature=test' }],
+    };
+    await expect(readBy(built, '/visit/sale?category=&sort=new')).resolves.toStrictEqual({
+      params: { category: 'sale' },
+      query: { category: '', sort: 'new', feature: 'test' },
+    });
+  });
+
+  it.each([
+    { search: '?category=books&sort=new', category: 'books' },
+    { search: '?category=&sort=new', category: '' },
+    { search: '?category=books&category=music', category: ['books', 'music'] },
+    { search: '?category=sale', category: undefined },
+  ])(
+    'keeps only distinct client values in the Pages URL for $search',
+    async ({ search, category }) => {
+      const path = '/report/sale';
+      const built: Built = { route: '/report/[category]', kind: 'pages' };
+      const result = await preparedFor(built, path + search);
+
+      expect(result.params).toStrictEqual({ category: 'sale' });
+      expect(result.originalQuery['category']).toStrictEqual(category);
+      expect(result.url).toBe(category === undefined ? path : path + search);
+    },
+  );
+});
 
 /** One segment of a path on the wire, and what it holds: itself, decoded once. */
 const SEGMENTS: readonly (readonly [spelled: string, value: string])[] = [

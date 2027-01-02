@@ -1,14 +1,14 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- Paths use the configured private cache directory and hashed opaque keys only. */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { createRepairStorageRef } from '@stayingupwind/core/cache';
 
 import { BlobLengthError, type BlobStore, type KvSink } from '../scope/io.ts';
+import { objectFile, type ObjectKind, readObject } from './object.ts';
 
-type ObjectKind = 'blob' | 'kv';
 const LIST_PAGE_SIZE = 200;
 
 /** Opaque logical keys are hashed into filenames; no request supplies a filesystem path. */
@@ -32,7 +32,7 @@ export class CacheFiles {
   readonly blobs: BlobStore = {
     read: async (key, length) => {
       try {
-        const info = await stat(this.#file('blob', key));
+        const info = await stat(objectFile(this.#directory, 'blob', key));
         if (info.size !== length) throw new BlobLengthError(info.size, length);
       } catch (error) {
         if (
@@ -49,7 +49,7 @@ export class CacheFiles {
     },
     exists: async (key) => {
       try {
-        await stat(this.#file('blob', key));
+        await stat(objectFile(this.#directory, 'blob', key));
         return true;
       } catch (error) {
         if (
@@ -101,16 +101,12 @@ export class CacheFiles {
   };
 
   constructor(directory: string, database: DatabaseSync) {
-    this.#directory = path.join(directory, 'objects');
+    this.#directory = directory;
     this.#database = database;
     database.exec(`CREATE TABLE IF NOT EXISTS native_objects (
       kind TEXT NOT NULL, key TEXT NOT NULL, uploaded_at INTEGER NOT NULL,
       PRIMARY KEY (kind, key)
     )`);
-  }
-
-  #file(kind: ObjectKind, key: string): string {
-    return path.join(this.#directory, createHash('sha256').update(`${kind}\0${key}`).digest('hex'));
   }
 
   #list(kind: ObjectKind, prefix: string, cursor: string | undefined, limit: number) {
@@ -127,27 +123,15 @@ export class CacheFiles {
   }
 
   async init(): Promise<void> {
-    await mkdir(this.#directory, { recursive: true });
+    await mkdir(path.join(this.#directory, 'objects'), { recursive: true });
   }
 
-  async read(kind: ObjectKind, key: string): Promise<Uint8Array | undefined> {
-    try {
-      return await readFile(this.#file(kind, key));
-    } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      ) {
-        return undefined;
-      }
-      throw error;
-    }
+  read(kind: ObjectKind, key: string): Promise<Uint8Array | undefined> {
+    return readObject(this.#directory, kind, key);
   }
 
   async write(kind: ObjectKind, key: string, bytes: string | Uint8Array): Promise<void> {
-    const target = this.#file(kind, key);
+    const target = objectFile(this.#directory, kind, key);
     const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       {
@@ -166,7 +150,7 @@ export class CacheFiles {
   }
 
   async remove(kind: ObjectKind, key: string): Promise<void> {
-    await rm(this.#file(kind, key), { force: true });
+    await rm(objectFile(this.#directory, kind, key), { force: true });
     this.#database.prepare('DELETE FROM native_objects WHERE kind=? AND key=?').run(kind, key);
   }
 }

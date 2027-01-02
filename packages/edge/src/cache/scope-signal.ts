@@ -5,6 +5,7 @@ import { MAX_SIGNALS_BYTES, type ScopeSignals } from '@stayingupwind/host/cache'
 
 import type { EdgeHost, ScopeSignalSource } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
+import type { KnownScope } from '../memory/caches.ts';
 import type { TagBound } from '../memory/invalidations.ts';
 import { logWarn } from '../observability/logger.ts';
 import { heldBehind } from '../preview/storage.ts';
@@ -98,6 +99,7 @@ const MINE = Symbol('the question is this isolate’s');
 const KEPT_AT_HEADER = 'x-arkor-kept-at';
 /** Where the scope stands as a copy says, read without its body. */
 const REVISION_HEADER = 'x-arkor-revision';
+const EMPTY_SIGNALS_HEADER = 'x-upwind-empty-signals';
 
 /** What a look at the scope needs: the isolate's memory and clock, the host, and `waitUntil`. */
 export interface ScopeLook {
@@ -134,12 +136,13 @@ const lookedAt = new WeakMap<ExecutionContext, string>();
 export function lookAtScopeBehind(
   edge: Pick<EdgeContext, 'app' | 'ctx' | 'host' | 'runtime'>,
   scopeId: string,
+  route?: 'passthrough',
 ): void {
   if (edge.app === undefined || edge.host.scopeSignals === undefined) return;
   if (lookedAt.get(edge.ctx) === scopeId) return;
   lookedAt.set(edge.ctx, scopeId);
   const look = { runtime: edge.runtime, host: edge.host, waitUntil: heldBehind(edge.ctx) };
-  edge.ctx.waitUntil(lookAtScope(look, scopeId));
+  edge.ctx.waitUntil(lookAtScope(look, scopeId, route));
 }
 
 function errorDetail(error: unknown): string {
@@ -285,6 +288,23 @@ async function readCopy(
     releaseStream(hit.body, 'a scope signal without its stamp, or too late to read');
     return undefined;
   }
+  // Hot scopes are checked four times a second. A scope with no
+  // invalidations can answer from the copy's headers alone. The same
+  // timestamp and refresh policy still govern the next authority read.
+  const empty = hit.headers.get(EMPTY_SIGNALS_HEADER);
+  if ((empty === 'announced' || empty === 'polled') && hit.headers.get(REVISION_HEADER) === '0') {
+    releaseStream(hit.body, 'a scope with no invalidations');
+    return {
+      signals: {
+        revision: 0,
+        invalidatedAt: null,
+        tags: [],
+        truncated: false,
+        announced: empty === 'announced',
+      },
+      keptAt,
+    };
+  }
   const body = await readBoundedBody(hit.body, {
     limit: MAX_COPY_BYTES,
     stallMs: left,
@@ -319,6 +339,16 @@ async function keepCopy(
       [REVISION_HEADER]: String(signals.revision),
     },
   });
+  // Older isolates still read the full JSON. Only mark an explicitly
+  // empty answer, never a truncated list or a revision with no recent tags.
+  if (
+    signals.revision === 0 &&
+    signals.invalidatedAt === null &&
+    !signals.truncated &&
+    signals.tags.length === 0
+  ) {
+    copy.headers.set(EMPTY_SIGNALS_HEADER, signals.announced ? 'announced' : 'polled');
+  }
   const key = signalKey(look.host, scopeId);
   const standing = await cache.match(key);
   releaseStream(standing?.body, 'a scope signal looked at for its revision');
@@ -475,21 +505,53 @@ function askForNone(look: ScopeLook, source: ScopeSignalSource, scopeId: string)
   askBehind(look, source, scopeId);
 }
 
+// Track ownership, never another request's I/O. A scheduled refresh can
+// be overtaken by an expired read, and a stuck read can be retried after READ_MS.
+const refreshing = new WeakMap<KnownScope, { readonly started?: number }>();
+
+/** A busy Function's next record lookup need not start beside a Cache API
+ * read. Refresh at the end of the current hold, including after invalidation.
+ * No timer will stop an ordinary read from taking over when the hold ends.
+ */
+async function refreshBehind(look: ScopeLook, scopeId: string, known: KnownScope): Promise<void> {
+  if (refreshing.has(known)) return;
+  const scheduled = {};
+  refreshing.set(known, scheduled);
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, known.checkedAt + HOLD_MS - look.runtime.now());
+  });
+  if (refreshing.get(known) !== scheduled) return;
+  refreshing.delete(known);
+  if (look.runtime.memory.scopes.get(scopeId) === known) await lookAtScope(look, scopeId);
+}
+
 /**
  * Bring this isolate's knowledge of the scope up to its data center's copy, and ask the authority
  * behind where the copy is gone, or a moment old — a minute, where the host purges it. Nothing
  * waits for it, and nothing where the host keeps no signals (`EdgeHost.scopeSignals`). Never
  * rejects.
  */
-export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<void> {
+export async function lookAtScope(
+  look: ScopeLook,
+  scopeId: string,
+  route?: 'passthrough',
+): Promise<void> {
   const source = look.host.scopeSignals;
   if (source === undefined) {
     return;
   }
   const { runtime } = look;
   const known = runtime.memory.scopes.get(scopeId);
-  if (known !== undefined && runtime.now() - known.checkedAt < HOLD_MS) {
+  const now = runtime.now();
+  if (known !== undefined && now - known.checkedAt < HOLD_MS) {
+    if (route === 'passthrough') await refreshBehind(look, scopeId, known);
     return;
+  }
+  const reading = { started: now };
+  if (known !== undefined) {
+    const started = refreshing.get(known)?.started;
+    if (started !== undefined && now - started < READ_MS) return;
+    refreshing.set(known, reading);
   }
   try {
     const copy = await readCopy(look, scopeId);
@@ -507,6 +569,8 @@ export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<voi
     // A copy that cannot be read, or taken in, is none, and the authority is asked as for one gone.
     logWarn('scope signals not looked at', { scopeId, detail: errorDetail(error) });
     askForNone(look, source, scopeId);
+  } finally {
+    if (known !== undefined && refreshing.get(known) === reading) refreshing.delete(known);
   }
 }
 
@@ -541,7 +605,8 @@ export function withScopeRevision(
         ? (known?.invalidatedAt ?? null)
         : Math.max(known?.invalidatedAt ?? 0, ...confirmed.map(({ observedAt }) => observedAt)),
   };
-  const headers = new Headers(request.headers);
-  headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));
-  return new Request(request, { headers });
+  // fetchUpstream owns the outgoing request. Set both the scope and
+  // the log correlation on it without another Request and abort chain.
+  request.headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));
+  return request;
 }

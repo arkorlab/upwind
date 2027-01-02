@@ -204,6 +204,26 @@ describe('native public boundary', () => {
     }
   });
 
+  it('sends a complete small GET with its headers in one write', async () => {
+    const bytes = new Uint8Array([0, 10, 200, 255]);
+    const answer = new Response(bytes);
+    const server = createServer((req, res) => {
+      void writeNativeResponse(req, res, answer, {
+        isBufferedGet: (body, limit) => body === answer.body && bytes.byteLength <= limit,
+      }).catch((error: unknown) => {
+        res.destroy(error instanceof Error ? error : undefined);
+      });
+    });
+    try {
+      const response = await fetch(await listening(server));
+      await expect(response.bytes()).resolves.toStrictEqual(bytes);
+      expect(response.headers.get('content-length')).toBe(String(bytes.byteLength));
+      expect(response.headers.has('transfer-encoding')).toBe(false);
+    } finally {
+      await close(server);
+    }
+  });
+
   it('streams the first chunk before deferred work is released and keeps duplicate cookies', async () => {
     const deferred = Promise.withResolvers<undefined>();
     const server = createServer((req, res) => {

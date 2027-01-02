@@ -380,14 +380,30 @@ function asWritten(response: Response, res: ServerResponse | undefined): Respons
   return coded ? sentAsEncoded(written) : written;
 }
 
+function requestPath(request: Request): string {
+  const { pathname, search } = new URL(request.url);
+  return pathname + search;
+}
+
 export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
-  const target = new URL(input.request.url);
   const upgrade = isWebSocketUpgrade(input.request) ? {} : undefined;
   const dispatch: Dispatch = {
     input,
-    url: input.url ?? `${target.pathname}${target.search}`,
+    url: input.url ?? requestPath(input.request),
     ...(upgrade !== undefined && { upgrade }),
   };
+  // Only the runtime's synthetic static GET can use Next's own revalidation
+  // transport. Never select it from a URL or a header on a visitor request.
+  if (
+    input.captureGet !== undefined &&
+    input.request.method === 'GET' &&
+    input.request.body === null
+  ) {
+    const { req, res, answer } = input.captureGet(input.request, dispatch.url);
+    singleRedirectLocation(res);
+    retainHandler(input, res, handle(dispatch, req, res));
+    return answer;
+  }
   const response = await handleAsNodeRequest(bridge.port(), input.request, undefined, dispatch);
   return dispatch.upgrade?.response ?? asWritten(response, dispatch.written);
 }

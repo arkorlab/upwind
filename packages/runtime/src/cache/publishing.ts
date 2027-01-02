@@ -3,9 +3,13 @@ import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
 import { entryIdOf } from './current.ts';
+import { generationTagValues } from './generation-tags.ts';
+import type { HeldTags } from './held-tags.ts';
 import type { AttemptReason, CurrentSummary } from './host.ts';
-import { JUDGED_REASONS, namesStanding } from './lease.ts';
+import { JUDGED_REASONS, type Leased, namesStanding } from './lease.ts';
+import type { PublishOutcome, RegenerationInput } from './regenerate.ts';
 import type { CacheRuntime, GivenBack, Publishing } from './runtime.ts';
+import { generationHeadersFor, type StaticRender } from './static-pages.ts';
 import { refusedTags } from './tag-bounds.ts';
 
 /**
@@ -35,6 +39,12 @@ import { refusedTags } from './tag-bounds.ts';
  * from a render this isolate is publishing: past it, the request goes on as one turned away does.
  */
 const PUBLISHING_PULL_MS = 1000;
+const MS_PER_SECOND = 1000;
+
+type RenderView = Pick<
+  Publishing,
+  'tags' | 'held' | 'observedTagRevision' | 'observedAt' | 'observedLosses' | 'freshUntil'
+>;
 
 /** What a failure says of itself, for the Function's log. */
 function detail(error: unknown): string {
@@ -71,12 +81,14 @@ export async function publishingKeyOf(
  * the pull brought the view to (`observedTagRevision`), whenever it says it was made — the
  * invalidation that sent the request here, recorded by the host as the pull was on its way, say.
  */
-function unmarkedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
+function unmarkedSince(runtime: CacheRuntime, publishing: RenderView): boolean {
+  const now = nowMs();
+  if (publishing.freshUntil !== undefined && now >= publishing.freshUntil) return false;
   return (
     runtime.tags.validityOf(
       publishing.tags,
       publishing.observedAt,
-      nowMs(),
+      now,
       publishing.observedTagRevision,
     ) === 'fresh'
   );
@@ -89,7 +101,7 @@ function unmarkedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
  * it. Nothing this isolate holds may say so — it let go of that mark — and the host may refuse the
  * commit for it: the render answers no one in the meantime.
  */
-function heldThroughView(publishing: Publishing): boolean {
+function heldThroughView(publishing: RenderView): boolean {
   const { held, observedTagRevision } = publishing;
   return publishing.tags.every(
     (tag) => held.revisionOf(tag, observedTagRevision) >= observedTagRevision,
@@ -105,7 +117,7 @@ function heldThroughView(publishing: Publishing): boolean {
  * One the view let go of a mark of is one it can say nothing of since, at whatever revision it
  * stands: a mark of the isolate's own, or one told at no revision, is known at none.
  */
-function wholeInView(runtime: CacheRuntime, publishing: Publishing): boolean {
+function wholeInView(runtime: CacheRuntime, publishing: RenderView): boolean {
   return publishing.tags.every((tag) => {
     return (
       runtime.tags.holdsWhole(tag) && !runtime.tags.losses.lostSince(tag, publishing.observedLosses)
@@ -126,7 +138,7 @@ function wholeInView(runtime: CacheRuntime, publishing: Publishing): boolean {
  * any regeneration's — until its commit was in, and a request of the isolate meanwhile was answered
  * with a page of its own, which no request after the commit is answered with.
  */
-function unmovedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
+function unmovedSince(runtime: CacheRuntime, publishing: RenderView): boolean {
   return (
     heldThroughView(publishing) &&
     wholeInView(runtime, publishing) &&
@@ -135,8 +147,8 @@ function unmovedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
 }
 
 /**
- * The render this isolate is publishing of the entry, for a regeneration a judgement asked for, while
- * its publish holds its lease: not one let go of (`CacheRuntime.letGo`).
+ * The render this isolate is publishing of the entry, until it lets go (`CacheRuntime.letGo`).
+ * A GET awaiting its lease or kept briefly after a large commit can answer only another miss.
  */
 function publishingFor(
   runtime: CacheRuntime,
@@ -147,6 +159,7 @@ function publishingFor(
     entryId === undefined || !JUDGED_REASONS.has(reason)
       ? undefined
       : runtime.publishing.get(entryId);
+  if (reason !== 'miss' && publishing?.attemptId === undefined) return undefined;
   return publishing === undefined || runtime.letGo.has(publishing) ? undefined : publishing;
 }
 
@@ -173,7 +186,14 @@ export function answeringAtOnce(
   entryId: string | undefined,
 ): Publishing | undefined {
   const publishing = publishingFor(runtime, reason, entryId);
-  if (publishing === undefined || nowMs() - publishing.observedAt >= runtime.holdMs) {
+  if (publishing === undefined) return undefined;
+  // An unbuilt GET can already hold the lease while its pull is still out. Its render time
+  // bounds the hold but cannot by itself establish that the isolate has a current view.
+  const now = nowMs();
+  if (
+    now - publishing.observedAt >= runtime.holdMs ||
+    (publishing.needsCurrentPull === true && !runtime.tags.syncedWithinHold(now))
+  ) {
     return undefined;
   }
   return unmovedSince(runtime, publishing) ? publishing : undefined;
@@ -235,6 +255,21 @@ function leaseStands({ holderUntil }: TurnedAway): boolean {
   return holderUntil !== undefined && nowMs() < holderUntil;
 }
 
+/** A second request can learn the holder before the first has its answer. Wait for the
+ * decision alongside this request's pull, with the same deadline. Never wait for the commit.
+ */
+async function checkedHolder(held: Publishing, pull: Promise<boolean>): Promise<boolean> {
+  if (held.leasing !== undefined) await held.leasing;
+  return pull;
+}
+
+/** A commit can omit the record bytes for a GET. Its retained render still
+ * belongs to the named attempt, but must never be mistaken for an active lease.
+ */
+function fromAttempt(publishing: Publishing, holder: string): boolean {
+  return publishing.attemptId === holder || publishing.committedBy === holder;
+}
+
 /**
  * A regeneration the host turned away for a lease of the entry, with the render this isolate is
  * publishing of it: only where the host names the attempt that holds the lease, and it is the
@@ -288,18 +323,22 @@ export async function answeringWhileBusy(
   if (
     entryId === undefined ||
     held === undefined ||
-    holder !== held.attemptId ||
+    holder === undefined ||
+    (held.leasing === undefined && !fromAttempt(held, holder)) ||
     !unmovedSince(runtime, held)
   ) {
     return { kind: 'busy' };
   }
-  if (!(await settledWithin(pull(), false))) {
+  if (!(await settledWithin(checkedHolder(held, pull()), false))) {
     return { kind: 'busy' };
   }
-  // Looked up again: a publish that has settled meanwhile is one the host's answer now speaks for,
-  // and one set since is not the one the host named.
-  const publishing = runtime.publishing.get(entryId);
-  return publishing === held && leaseStands(turnedAway) && unmovedSince(runtime, publishing)
+  // The first GET switches from a provisional to a leased render with the very same HeldTags.
+  // A different render, a lost lease or a mark learned in the meantime rules it out.
+  const publishing = publishingFor(runtime, reason, entryId);
+  return publishing?.held === held.held &&
+    fromAttempt(publishing, holder) &&
+    leaseStands(turnedAway) &&
+    unmovedSince(runtime, publishing)
     ? { kind: 'busy', publishing: publishing.render, published: publishing.published }
     : { kind: 'busy' };
 }
@@ -367,7 +406,8 @@ async function answeringAsNamed(
 
 /** The renders of `kept` there are, each once. */
 function candidatesOf(kept: readonly (Publishing | undefined)[]): Publishing[] {
-  return [...new Set(kept)].filter((each) => each !== undefined);
+  // Only the holder of a lease can be a candidate here.
+  return [...new Set(kept)].filter((each): each is Publishing => each?.attemptId !== undefined);
 }
 
 /**
@@ -420,18 +460,108 @@ export async function givingBack(
 }
 
 /**
+ * A record omitted from the reply stays in KV, which may still report a miss to a concurrent GET. Where
+ * the authority confirms this exact generation stands, keep the same sanitized bytes under the
+ * same budget. Retire the active lease, so it can answer only a miss, subject to all of
+ * answeringAtOnce's tag and age checks, and never beyond the render's own freshness.
+ */
+export function keepWrittenGet(
+  runtime: CacheRuntime,
+  lease: Leased,
+  render: CompletedRender,
+): void {
+  const { entryId } = lease;
+  const own = runtime.publishing.get(entryId);
+  if (own?.freshUntil === undefined || runtime.letGo.has(own)) return;
+  // A combined publication never exposed a separate attempt id. Compare
+  // the identity of that very render, not another visitor's pending lease.
+  if (lease.completed === undefined ? own.attemptId !== lease.attemptId : own.held !== render.held)
+    return;
+  const ttl = Math.min(own.observedAt + runtime.holdMs, own.freshUntil) - nowMs();
+  // The authority has checked this generation's tags more recently than the pull that
+  // allowed it to answer while publishing. Keep the original hold and local mark checks.
+  if (ttl > 0)
+    runtime.publishing.set(
+      entryId,
+      {
+        ...own,
+        attemptId: undefined,
+        committedBy: lease.attemptId,
+        needsCurrentPull: false,
+      },
+      ttl,
+    );
+}
+
+/** The hold starts before rendering, but the response lifetime starts when the render completes. */
+function freshUntil(render: StaticRender, at: number): number {
+  const { revalidate, expire } = render.cacheControl;
+  const fresh = Math.min(revalidate === false ? Infinity : revalidate, expire ?? Infinity);
+  return at + fresh * MS_PER_SECOND;
+}
+
+/** The completed render and the view its reads were actually made against. */
+export interface CompletedRender {
+  readonly render: StaticRender;
+  readonly observedTagRevision: number;
+  readonly observedLosses: number;
+  readonly observedAt: number;
+  readonly held: HeldTags;
+  readonly began: number;
+  readonly at: number;
+}
+
+/** A late miss can authorize a first GET only if that render's own tags still stand. */
+export function firstStillCurrent(
+  { runtime, target }: RegenerationInput,
+  first: CompletedRender,
+  entryId: string,
+): boolean {
+  return unmovedSince(runtime, {
+    ...first,
+    tags: [...generationTagValues(target.descriptor, first.render, entryId, target.isClass)],
+    freshUntil: freshUntil(first.render, first.at),
+  });
+}
+
+/**
  * `published`, the render it publishes answering the isolate's requests that would regenerate the
  * entry until it has settled, or until the isolate lets go of the render sooner (`publishing`).
  * Never rejects where `published` never does. Not a render whose tags a generation may not carry
  * (`refusedTags`): its publish refuses it before anything is sent, and nothing after it is
  * answered with it.
  */
-export async function answeringUntilSettled<T>(
-  runtime: CacheRuntime,
-  entryId: string,
-  own: Publishing,
-  published: Promise<T>,
-): Promise<T> {
+export async function answeringUntilSettled(
+  { runtime, target }: RegenerationInput,
+  lease: Leased | undefined,
+  { render, observedTagRevision, observedLosses, held, observedAt, at }: CompletedRender,
+  {
+    key: entryId,
+    renderedBeforePull,
+    leasing,
+    published,
+  }: {
+    readonly key: string;
+    readonly renderedBeforePull: boolean;
+    readonly leasing?: Promise<unknown>;
+    readonly published: Promise<PublishOutcome>;
+  },
+): Promise<PublishOutcome> {
+  const own: Publishing = {
+    render: { ...render, headers: generationHeadersFor(target.descriptor.kind, render) },
+    attemptId: lease?.attemptId,
+    tags: [
+      ...generationTagValues(target.descriptor, render, lease?.entryId ?? entryId, target.isClass),
+    ],
+    observedTagRevision,
+    observedLosses,
+    held,
+    observedAt,
+    ...(target.descriptor.kind === 'app-route' && { freshUntil: freshUntil(render, at) }),
+    ...(renderedBeforePull && { needsCurrentPull: true }),
+    ...(leasing !== undefined && { leasing }),
+    published,
+  };
   if (refusedTags(own.tags) !== undefined) {
     return published;
   }

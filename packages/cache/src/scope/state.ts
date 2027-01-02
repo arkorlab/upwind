@@ -29,7 +29,9 @@ export function readScope(sql: SqlStorage): ScopeRow | undefined {
 }
 
 export function readRevision(sql: SqlStorage): number {
-  return readScope(sql)?.revision ?? 0;
+  return (
+    sql.exec<{ revision: number }>(`SELECT revision FROM scope LIMIT 1`).toArray()[0]?.revision ?? 0
+  );
 }
 
 /** The scope, unless it was never seeded or is retired; those are refusals, not states to act on. */

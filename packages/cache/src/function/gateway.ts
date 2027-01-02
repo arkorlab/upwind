@@ -32,9 +32,8 @@ import {
   type InvalidateResponse,
   invalidateResponseSchema,
   NO_SUCH_ENDPOINT,
-  type StartAttemptRequest,
+  type StartWithBody,
   type StartAttemptResponse,
-  startAttemptResponseSchema,
   type TagRevision,
   tagRevisionSchema,
   type TagsDeltaResponse,
@@ -52,6 +51,7 @@ import {
 } from '@stayingupwind/runtime/cache-host';
 
 import { ArtifactCopies, type FunctionCacheNaming } from './artifacts.ts';
+import { attemptEnvelope } from './attempt.ts';
 import { requestedEntryId } from './entry-identity.ts';
 import {
   DATA_ENVELOPE_BYTES,
@@ -424,17 +424,14 @@ export class Gateway {
     return this.#reading;
   }
 
-  startAttempt(request: StartAttemptRequest): Promise<StartAttemptResponse> {
-    return this.#json(
-      'POST',
-      '/attempts',
-      request,
-      startAttemptResponseSchema.refine(
-        (answer) => answer.entryId === requestedEntryId(this.#scopeId, request.entry),
-        { message: 'the attempt was answered for another entry', path: ['entryId'] },
-      ),
-      RECORD_ENVELOPE_BYTES,
-    );
+  async startAttempt(request: StartWithBody): Promise<StartAttemptResponse> {
+    const { body, schema } = attemptEnvelope(this.#scopeId, request);
+    const response = await this.#send('/attempts', {
+      method: 'POST',
+      headers: this.#headers({ 'content-type': JSON_TYPE }),
+      body,
+    });
+    return this.#result(response, schema, RECORD_ENVELOPE_BYTES);
   }
 
   async uploadArtifact(upload: ArtifactUpload): Promise<UploadedArtifact> {

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { NodeHandler } from './app-module.ts';
+import type { LocalGet } from './capture-get.ts';
 
 /** Re-enter the request's context after a transport crossed an HTTP boundary. */
 export type Run = <T>(work: () => Promise<T>) => Promise<T>;
@@ -20,6 +21,8 @@ export interface InvokeInput {
   readonly requestMeta: Record<string, unknown>;
   readonly waitUntil: (promise: Promise<unknown>) => void;
   readonly run?: Run | undefined;
+  /** A static GET made for the cache, never a visitor's request. */
+  readonly captureGet?: LocalGet | undefined;
   /** A capture can answer through its callback without ever writing an HTTP response. */
   readonly expectNoResponse?: boolean | undefined;
   /** A route's error page, invoked only while its response headers remain uncommitted. */

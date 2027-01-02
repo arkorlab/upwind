@@ -391,10 +391,12 @@ export async function generationRecordBytes(
   deps: RecordDeps,
   entry: EntryRow,
   generation: GenerationRow,
+  carried?: CarriedValue,
 ): Promise<Uint8Array> {
   const outputs = generationOutputs(generation);
   const { primary, postponed } = recordBodies(outputs);
-  const readingHtml = primary === undefined ? EMPTY : verifiedBytes(deps, primary);
+  const own = carried?.route?.storageRef === primary?.storageRef ? carried : undefined;
+  const readingHtml = primary === undefined ? EMPTY : inlineBytes(deps, primary, own);
   const readingState = postponed === undefined ? undefined : verifiedBytes(deps, postponed);
   try {
     const [html, state] = await Promise.all([readingHtml, readingState]);

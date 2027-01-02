@@ -1,4 +1,4 @@
-import { pagesDataPathnameUnder } from '@stayingupwind/core/bundle';
+import { pagesDataPathnameUnder, routeBodyUsesBuildHeaders } from '@stayingupwind/core/bundle';
 import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import {
   type ResourceWarmProps,
@@ -74,6 +74,7 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
   const shell =
     store.prerendersByPathname.get(entry.pathname) ?? findShell(store, entry.route, entry.pathname);
   if (
+    (shell !== undefined && entry.kind === 'app-route' && !routeBodyUsesBuildHeaders(shell)) ||
     variesOnQuery(shell, entry.route, entry.pathname) ||
     bypassesPrerender(store, request, shell)
   ) {

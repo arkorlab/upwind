@@ -27,6 +27,7 @@ import { edgeProcessPlugin } from '../edge-process.ts';
 import type { EdgeEntry } from '../edge.ts';
 import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
+import { revalidationModule } from '../generated-modules.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
 import { emptied } from '../own-directories.ts';
@@ -198,6 +199,11 @@ function nativeModules(runtimeRoot: string, cacheHost: string): Plugin {
     'arkor:app': { id: './app.cjs', external: true },
     'arkor:edge': { id: './edge.cjs', external: true },
     'arkor:native-function': { id: './function.mjs', external: true },
+    // The adapter's Next.js peer provides the same request pair its server uses for revalidation.
+    'next/dist/server/lib/mock-request.js': {
+      id: revalidationModule(),
+      external: false,
+    },
     'arkor:cache-host': { id: cacheHost, external: false },
     'arkor:wasm': { id: '\0native-wasm', external: false },
   };

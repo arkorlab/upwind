@@ -97,14 +97,20 @@ export function nativeRequest(
   return new Request(`${origin.origin}${target}`, init);
 }
 
+// Limit the copy out of a complete GET to one small write. Larger
+// responses, and any response that could still be producing bytes, stream.
+const SINGLE_WRITE_BYTES = 16_384;
+
 export interface NativeResponseOptions {
+  /** Only the Function that made this body knows whether it is complete. */
+  readonly isBufferedGet?: (body: ReadableStream<Uint8Array> | null, limit: number) => boolean;
   /** Compress as `next start` does (`compression.ts`); off where `next.config` sets `compress: false`. */
   readonly compress?: boolean;
 }
 
 /**
- * Commit headers before reading the body. A PPR shell never waits for the deferred render, and a
- * compressed one is flushed chunk by chunk as it is read (`compressor`).
+ * Stream headers before reading a PPR shell. It never waits for the deferred render. A compressed
+ * shell is flushed chunk by chunk as it is read (`compressor`).
  *
  * An answer whose client has left goes nowhere, and its body is let go of: `pipeline` refuses a
  * destination already closed before it listens to the body it was to read. Such a body was never
@@ -139,6 +145,13 @@ export async function writeNativeResponse(
     // that refuses it fail them.
     releaseStream(response.body, 'no body to send');
     res.end();
+    return;
+  }
+  // Node can send the headers with the bytes it already has. A stream
+  // holding EOF for an independent cache write no longer has the mark.
+  if (coding === undefined && options.isBufferedGet?.(response.body, SINGLE_WRITE_BYTES) === true) {
+    const bytes = await response.bytes();
+    if (!res.closed) res.end(bytes);
     return;
   }
   res.flushHeaders();

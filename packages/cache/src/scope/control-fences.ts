@@ -75,6 +75,10 @@ function projectedFencePage(
   limit: number,
   excluded: readonly string[] = [],
 ): Fence[] {
+  // A commit checks both expiry and remaining work. Most scopes have
+  // no control fences at all. The count changes with the fence in the
+  // same transaction, so those checks need no projection join.
+  if (fenceCount(sql) === 0) return [];
   const rows = sql
     .exec<{ value: string }>(
       `SELECT f.value FROM meta e JOIN meta f ON f.key = ? || e.value

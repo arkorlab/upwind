@@ -36,5 +36,6 @@ export function lookAtScopeOf(input: ManifestRoutingInput): void {
   lookAtScopeBehind(
     { app: input.state.app, ctx: input.ctx, host: input.host, runtime: input.runtime },
     scopeId,
+    'passthrough',
   );
 }

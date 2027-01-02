@@ -105,12 +105,16 @@ export function normalizeRoutePathname(pathname: string): string {
 /** The versioned material an entry's digest is taken over; deterministic for equal descriptors. */
 export function canonicalEntryMaterial(descriptor: EntryDescriptor): string {
   if (isRouteDescriptor(descriptor)) {
-    return canonicalJson({
+    const route = {
       keySchemaVersion: KEY_SCHEMA_VERSION,
       kind: descriptor.kind,
       route: descriptor.route,
       pathname: normalizeRoutePathname(descriptor.pathname),
-    });
+    };
+    // A native cache directory can survive a change of public origin or port.
+    if (descriptor.kind === 'app-route' && Object.hasOwn(descriptor, 'fallbackOrigin'))
+      return canonicalJson({ ...route, fallbackOrigin: descriptor.fallbackOrigin });
+    return canonicalJson(route);
   }
   return canonicalJson({
     keySchemaVersion: KEY_SCHEMA_VERSION,
@@ -212,19 +216,39 @@ export function parseCacheTagsHeader(value: string | undefined | null): string[]
  * leaf (`/blog/[slug]` → `/blog/[slug]/page`). A Pages Router page has no such path, and no
  * implicit tags: `revalidatePath` reaches it through its own pathname alone.
  */
-export function appPathFor(kind: RouteEntryKind, route: string): string {
+export function appPathFor(
+  kind: RouteEntryKind,
+  route: string,
+  recorded?: readonly string[],
+): string {
+  if (kind === 'pages') return route;
   const base = route === '/' ? '' : route;
-  switch (kind) {
-    case 'app-page': {
-      return `${base}/page`;
-    }
-    case 'app-route': {
-      return `${base}/route`;
-    }
-    case 'pages': {
-      return route;
-    }
+  const leaf = kind === 'app-route' ? '/route' : '/page';
+  const path = base + leaf;
+  // The public route loses groups. Rebuilding its layout tags from that URL would also
+  // invalidate /(help)/products/faq when only /products/layout changed. Next.js records
+  // the source path in its page or route tag, including at regeneration.
+  if (recorded === undefined) return path;
+  for (const tag of recorded) {
+    if (!tag.endsWith(leaf) || !tag.startsWith(IMPLICIT_TAG_PREFIX)) continue;
+    if (!tag.includes('/(') && !tag.includes('/@')) continue;
+    const source = tag.slice(IMPLICIT_TAG_PREFIX.length);
+    if (visibleAppPath(source) === path) return source;
   }
+  return path;
+}
+
+/** As in Next.js normalizeAppPath, omit groups and slots but keep an interception marker
+ * attached to a segment. A modal's `(.)photo` and the ordinary `photo` page are different
+ * entries. Keep the leaf here as well, to match only a tag of the right kind. */
+function visibleAppPath(source: string): string {
+  let path = '';
+  for (const part of source.split('/')) {
+    if (part === '' || part.startsWith('@') || (part.startsWith('(') && part.endsWith(')')))
+      continue;
+    path += `/${part}`;
+  }
+  return path;
 }
 
 /**

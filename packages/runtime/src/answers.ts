@@ -7,12 +7,14 @@ import type { NodeHandler } from './app-module.ts';
 import {
   cacheLifetimeOf,
   type CapturedRender,
+  needsLiveGet,
   renderAppPage,
   renderCaptured,
 } from './cache/capture.ts';
 import { servable } from './cache/servable.ts';
 import { foundDynamic } from './dynamic-misses.ts';
 import type { GenerationSource } from './generation-source.ts';
+import { bufferedGet, isBufferedGet } from './held-end.ts';
 import { type Withheld, withheldFrom } from './incoming.ts';
 import { invokeNodeHandler } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -20,6 +22,7 @@ import {
   answerHeaders,
   PAGES_DATA,
   type Representation,
+  ROUTE_BODY,
   SEGMENT_PREFIX,
 } from './representations.ts';
 import { entryParameters, resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
@@ -39,6 +42,8 @@ import { findShell, generationPathname, getStore, isClassShell, type Store } fro
  * and a render made for the visitor alone, kept by no one: what `generations.ts` answers with,
  * whichever of those it has.
  */
+
+const SET_COOKIE = 'set-cookie';
 
 /** The entry a request names, and the handler that renders it. */
 export interface Target {
@@ -100,7 +105,10 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
     return new Response(null, { status, headers });
   }
   if (answer.postponed === undefined) {
-    return new Response(answer.body as BodyInit, { status, headers });
+    const complete = new Response(answer.body as BodyInit, { status, headers });
+    return answer.representation === ROUTE_BODY
+      ? bufferedGet(complete, answer.body.byteLength)
+      : complete;
   }
   const rest = resume({ input, handler, postponed: answer.postponed, url: answer.url });
   return new Response(concatShell(answer.body, rest), { status, headers });
@@ -108,6 +116,12 @@ export function answerWith(input: RoutedInput, handler: NodeHandler, answer: Ans
 
 /** `response`, saying what came of the regeneration behind it (`CACHE_OUTCOME_HEADER`). */
 export function withOutcome(response: Response, outcome: string): Response {
+  // Each complete GET has a fresh, mutable response of its own (answerWith).
+  // Only its bytes are shared. Leave application and network responses alone.
+  if (isBufferedGet(response.body)) {
+    response.headers.set(CACHE_OUTCOME_HEADER, outcome);
+    return response;
+  }
   return withHeadersChanged(response, (headers) => {
     headers.set(CACHE_OUTCOME_HEADER, outcome);
   });
@@ -250,6 +264,44 @@ export async function renderDocumentForVisitor(
 }
 
 /**
+ * Only the handler invoked with this visitor's request can set their cookies. Give Next.js a
+ * fresh invocation ID so its minimal-mode cache cannot replay another visitor's response.
+ */
+export async function renderPrivateRoute(
+  input: RoutedInput,
+  handler: NodeHandler,
+  url: string,
+): Promise<Response> {
+  const headers = stripPlatformHeaders(input.request.headers);
+  headers.set('x-invocation-id', crypto.randomUUID());
+  const response = await invokeNodeHandler({
+    handler,
+    request: new Request(input.request, { headers }),
+    url,
+    requestMeta: baseRequestMeta(input),
+    waitUntil: input.waitUntil,
+    run: input.run,
+  });
+  // Use the usual output filter, restoring only real cookies from the live response. Leave
+  // them as separate fields so that a comma in an Expires attribute stays with its cookie.
+  const allowed = answerHeaders(ROUTE_BODY, Object.fromEntries(response.headers), false);
+  // The bridge streams this response as the handler encoded it. Only stored bytes lose the
+  // original transmission's coding. Keep the live stream and its encoding together.
+  const encoding = response.headers.get('content-encoding');
+  if (encoding !== null) allowed.set('content-encoding', encoding);
+  if (input.request.method === 'HEAD') {
+    for (const cookie of response.headers.getSetCookie()) allowed.append(SET_COOKIE, cookie);
+    releaseStream(response.body, 'a HEAD is answered without the body');
+    return new Response(null, { status: response.status, headers: allowed });
+  }
+  return withHeadersChanged(response, (out) => {
+    const removed = [...out.keys()].filter((name) => name !== SET_COOKIE && !allowed.has(name));
+    for (const name of removed) out.delete(name);
+    for (const [name, value] of allowed) out.set(name, value);
+  });
+}
+
+/**
  * A render off its response for this visitor alone, streamed as it is rendered: a Pages Router
  * page's, at its data route when its data is what is wanted, or a route handler's. `undefined`
  * when it turns out to be dynamic here, as a capture would have said.
@@ -277,6 +329,10 @@ async function streamForVisitor(
   if (cacheLifetimeOf(response) === undefined) {
     releaseStream(response.body, 'dynamic here: the usual path answers');
     return undefined;
+  }
+  if (want.representation === ROUTE_BODY && needsLiveGet(response.headers)) {
+    releaseStream(response.body, 'this handler needs the original request');
+    return renderPrivateRoute(input, target.handler, want.url);
   }
   const init = {
     status: response.status,

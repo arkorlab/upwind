@@ -1,5 +1,13 @@
 import { type DecodedGenerationPack, kvGenerationKey, tagKindOf } from '@stayingupwind/core/cache';
-import { invalidatedTagsMatcher } from '@stayingupwind/core/paas';
+import {
+  INVALIDATED_REVISION_HEADER,
+  INVALIDATED_TAGS_HEADER,
+  invalidatedTagsMatcher,
+  parsePublishedRoutes,
+  PUBLISHED_ROUTES_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
+} from '@stayingupwind/core/paas';
 
 import type { EdgeMemory } from '../memory/caches.ts';
 import type { ScopeInvalidations } from '../memory/invalidations.ts';
@@ -125,7 +133,14 @@ export function condemnationOf(
   memory: EdgeMemory,
   pack: DecodedGenerationPack,
 ): 'expired' | 'stale' | undefined {
-  const invalidations = memory.invalidations.of(pack.header.scopeId);
+  const { scopeId, entryId, kind, revision } = pack.header;
+  if (
+    kind === 'app-route' &&
+    revision < (memory.publishedRoutes.revisionOf(scopeId, entryId) ?? 0)
+  ) {
+    return 'expired';
+  }
+  const invalidations = memory.invalidations.of(scopeId);
   if (invalidations === undefined) {
     return undefined;
   }
@@ -146,6 +161,65 @@ export function condemnedIn(
     transferInvalidations(memory, deploymentId, pack.header.scopeId);
     return condemnationOf(memory, pack);
   };
+}
+
+/** What a response says its request invalidated one way: the tags, and the revision beside them. */
+function invalidatedUnder(
+  response: Response,
+  tagsHeader: string,
+  revisionHeader: string,
+): { readonly value: string; readonly bound: string | null } | undefined {
+  const value = response.headers.get(tagsHeader);
+  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
+}
+
+/** Read a Function's receipts only on responses that carry them. */
+export function responseInvalidations(
+  response: Response,
+): ((memory: EdgeMemory, scopeId: string) => void) | undefined {
+  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
+  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
+  const published = response.headers.get(PUBLISHED_ROUTES_HEADER);
+  if (atOnce === undefined && windowed === undefined && published === null) {
+    return undefined;
+  }
+  return (memory, scopeId) => {
+    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
+    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
+    if (published !== null) takePublishedRoutes(memory, scopeId, published);
+  };
+}
+
+/**
+ * A manual GET publication retires earlier records, without advancing the tag revision
+ * sent to Functions. No other request needs to wait for tags on account of this write.
+ */
+export function takePublishedRoutes(memory: EdgeMemory, scopeId: string, value: string): void {
+  const entries = parsePublishedRoutes(value);
+  memory.publishedRoutes.take(scopeId, entries);
+  forgetPublished(memory, scopeId, entries);
+}
+
+/**
+ * No scan of unrelated generations where the response names the entries it replaced.
+ * Only page members hold absences (`memberRouteSchema`). A GET has a different entry
+ * kind and `route-body.ts` always reads past an absence. Even an oversized receipt must
+ * leave the scope's page misses alone or each would start waiting for KV again.
+ */
+function forgetPublished(
+  memory: EdgeMemory,
+  scopeId: string,
+  entries: ReadonlyMap<string, number> | undefined,
+): void {
+  if (entries === undefined) {
+    forgetHeld(memory, scopeId, (pack) => pack.header.kind === 'app-route');
+    return;
+  }
+  for (const [entryId, revision] of entries) {
+    const key = kvGenerationKey(scopeId, entryId);
+    const held = memory.generations.get(key);
+    if (held !== undefined && held.pack.header.revision < revision) memory.generations.delete(key);
+  }
 }
 
 /**
@@ -218,8 +292,12 @@ export function transferInvalidations(
   deploymentId: string | undefined,
   scopeId: string,
 ): void {
-  const moved =
-    deploymentId === undefined ? 'none' : memory.invalidations.move(deploymentId, scopeId);
+  if (deploymentId === undefined || deploymentId === scopeId) return;
+  const routes = memory.publishedRoutes.move(deploymentId, scopeId);
+  if (routes !== undefined) {
+    forgetPublished(memory, scopeId, routes.unbounded ? undefined : routes.entries);
+  }
+  const moved = memory.invalidations.move(deploymentId, scopeId);
   if (moved === 'unbounded') {
     forgetHeld(memory, scopeId, () => true);
   } else if (moved === 'bounded') {

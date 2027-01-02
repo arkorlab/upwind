@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { takeInvalidation, takeWindowedInvalidation } from '../src/cache/condemned.ts';
+import {
+  takeInvalidation,
+  takePublishedRoutes,
+  takeWindowedInvalidation,
+  transferInvalidations,
+} from '../src/cache/condemned.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { InvalidationMemory } from '../src/memory/invalidations.ts';
 
@@ -9,6 +14,55 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 describe('response invalidation revisions', () => {
+  const feed = 'ent_111111111111111111111';
+  const news = 'ent_111111111111111111112';
+  it('retires each route at its own revision without a scope-wide tag pull', () => {
+    const memory = createEdgeMemory(() => T0);
+    takePublishedRoutes(memory, 'scope', `7:${feed},9:${news}`);
+    const { publishedRoutes, invalidations } = memory;
+    expect(invalidations.of('scope')).toBeUndefined();
+    expect(invalidations.absencesHeldFrom('scope')).toBeUndefined();
+    expect(invalidations.responseRevisionOf('scope')).toBeUndefined();
+    takeInvalidation(memory, 'scope', { value: 'posts', bound: '5' });
+    takePublishedRoutes(memory, 'scope', `12:${news},6:${feed}`);
+    expect(invalidations.of('scope')?.tags).toStrictEqual(new Map([['posts', 5]]));
+    expect(publishedRoutes.revisionOf('scope', news)).toBe(12);
+    expect(publishedRoutes.revisionOf('scope', feed)).toBe(7);
+    expect(invalidations.responseRevisionOf('scope')?.revision).toBe(5);
+  });
+
+  it('moves a provisional publication without renewing it or replacing a later one', () => {
+    let now = T0;
+    const memory = createEdgeMemory(() => now);
+    takePublishedRoutes(memory, 'scope', `12:${news}`);
+    takePublishedRoutes(memory, 'deployment', `7:${feed},9:${news}`);
+    now += MINUTE;
+    transferInvalidations(memory, 'deployment', 'scope');
+    expect(memory.publishedRoutes.revisionOf('scope', news)).toBe(12);
+    expect(memory.publishedRoutes.revisionOf('scope', feed)).toBe(7);
+    expect(memory.publishedRoutes.revisionOf('deployment', feed)).toBeUndefined();
+    expect(memory.publishedRoutes.revisionOf('other', feed)).toBeUndefined();
+    now = T0 + HOUR;
+    expect(memory.publishedRoutes.revisionOf('scope', feed)).toBeUndefined();
+  });
+
+  it('forgets old publications under pressure without folding actual invalidations', () => {
+    const memory = createEdgeMemory(() => T0);
+    takeInvalidation(memory, 'scope', { value: 'products', bound: '4' });
+    takeWindowedInvalidation(memory, 'scope', { value: 'articles', bound: '6' });
+    memory.publishedRoutes.take(
+      'scope',
+      new Map(Array.from({ length: 1025 }, (_, i) => [String(i), i + 7] as const)),
+    );
+    expect(memory.publishedRoutes.revisionOf('scope', '0')).toBeUndefined();
+    expect(memory.publishedRoutes.revisionOf('scope', '1024')).toBe(1031);
+    expect(memory.invalidations.of('scope')).toStrictEqual({
+      tags: new Map([['products', 4]]),
+      stale: new Map([['articles', 6]]),
+      every: undefined,
+    });
+  });
+
   it('retains the first observation of a revision through duplicate, older and legacy responses', () => {
     let now = T0;
     const memory = new InvalidationMemory(() => now);

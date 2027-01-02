@@ -216,6 +216,13 @@ export class TtlCache<K, V> {
     return entry !== undefined && entry.expiresAt > this.#now();
   }
 
+  /** Check this exact write later, even if its replacement carries the same value. */
+  whileCurrent(key: K): () => boolean {
+    const entry = this.#entries.get(key);
+    return () =>
+      entry !== undefined && this.#entries.get(key) === entry && entry.expiresAt > this.#now();
+  }
+
   get(key: K): V | undefined {
     const hit = this.peek(key);
     if (hit === undefined || hit.stale) {
@@ -244,6 +251,17 @@ export class TtlCache<K, V> {
       this.#entries.set(key, entry);
     }
     return { value: entry.value, stale };
+  }
+
+  /** Read a recently expired value without renewing its age or order. It still costs its bytes. */
+  peekStale(key: K, withinMs: number): V | undefined {
+    const entry = this.#entries.get(key);
+    if (entry === undefined) return undefined;
+    const elapsed = this.#now() - entry.expiresAt;
+    if (elapsed < 0) return undefined;
+    if (elapsed < withinMs) return entry.value;
+    this.delete(key);
+    return undefined;
   }
 
   set(key: K, value: V, ttlMs = this.#ttlMs): void {

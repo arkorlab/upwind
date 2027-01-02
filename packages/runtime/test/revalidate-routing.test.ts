@@ -233,7 +233,7 @@ function revalidate(
     {
       request: new Request('https://app.test/api/revalidate'),
       tables: { app: { entries: {} }, edge: { entries: {} } },
-      runtime: { scopeId: SCOPE } as CacheRuntime,
+      runtime: { scopeId: SCOPE, publishing: { size: 0 } } as CacheRuntime,
       startedAt: 0,
       fetchStarts: new Map(),
       waitUntil: () => {
@@ -370,6 +370,16 @@ describe('manual revalidation of a shared terminal shell', () => {
     expect(vi.mocked(regenerate).mock.calls[0]?.[0].target.descriptor).toStrictEqual(descriptor);
     expect(invalidateNow).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
       `${IMPLICIT_TAG_PREFIX}/prefix/b/foo`,
+    ]);
+  });
+
+  it('provides the same complete set of retirement tags to a local revalidation', async () => {
+    const { entryId } = await deriveEntry(SCOPE, CLASS_OF_B);
+    await revalidate(terminalDeployment(), '/prefix/b/foo');
+    const target = vi.mocked(regenerate).mock.calls[0]?.[0].target;
+    await expect(target?.retirementTags?.()).resolves.toStrictEqual([
+      `${IMPLICIT_TAG_PREFIX}/prefix/b/foo`,
+      sharedShellTagOf(entryId),
     ]);
   });
 
@@ -626,6 +636,25 @@ describe('manual revalidation of a shared terminal shell', () => {
 
 describe('manual revalidation route precedence', () => {
   afterEach(() => vi.clearAllMocks());
+
+  it.each([
+    ['/news?full=1', '/docs/news'],
+    ['/docs/news', '/docs/news'],
+    ['/docs-extra/', '/docs/docs-extra'],
+    ['/', '/docs'],
+    ['/docs', '/docs'],
+  ])('resolves %s under the configured base path exactly once', async (path, expected) => {
+    const store = deployment([{ route: '/docs/[[...slug]]', pattern: /^\/docs(?:\/.*)?$/u }]);
+    await revalidate(
+      {
+        ...store,
+        manifest: { ...store.manifest, config: { ...store.manifest.config, basePath: '/docs' } },
+      },
+      path,
+    );
+
+    expect(vi.mocked(regenerate).mock.calls[0]?.[0].target.descriptor.pathname).toBe(expected);
+  });
 
   it.each(
     [false, true].flatMap((closed) => {

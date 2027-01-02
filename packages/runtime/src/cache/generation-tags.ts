@@ -2,6 +2,7 @@ import { type Prerender, standsForClass } from '@stayingupwind/core/bundle';
 import {
   appPathFor,
   type GenerationTag,
+  IMPLICIT_TAG_PREFIX,
   implicitTagsFor,
   parseCacheTagsHeader,
   type RouteEntryDescriptor,
@@ -9,11 +10,42 @@ import {
   tagKindOf,
 } from '@stayingupwind/core/cache';
 
+import { usesLiveGet } from '../generation-source.ts';
 import { isClassShell } from '../store.ts';
 import type { CapturedRender } from './capture.ts';
+import { nowMs } from './clock.ts';
+import type { CurrentGeneration } from './current.ts';
 import { hostTagsOf } from './host-tags.ts';
 import { RegenerationError } from './lease.ts';
+import type { CacheRuntime } from './runtime.ts';
 import { refusedTags } from './tag-bounds.ts';
+import { recordValidity } from './tags.ts';
+
+/** A manual refresh at one live origin must leave other origins' entries alone. */
+export function liveGetTagOf(entryId: string): string {
+  return `${IMPLICIT_TAG_PREFIX}upwind:live-get:${entryId}`;
+}
+
+/**
+ * A deferred manual refresh must renew persisted fetch data too. Check both
+ * the immediate local mark and the record returned after a restart. A normal
+ * expiry keeps the data cache's independent lifetime.
+ */
+export function needsRouteDataRefresh(
+  runtime: CacheRuntime,
+  descriptor: RouteEntryDescriptor,
+  current: CurrentGeneration,
+): boolean {
+  if (!usesLiveGet(descriptor)) return false;
+  const { header } = current.pack;
+  const marked = recordValidity(runtime.tags, {
+    tags: [liveGetTagOf(current.entryId)],
+    timestamp: header.cacheTimestamp ?? header.producedAt ?? 0,
+    invalidation: header.invalidation,
+    now: nowMs(),
+  });
+  return marked === 'expired';
+}
 
 /** Use the selected build's classification only when it describes this exact entry. */
 export function generationClassShell(
@@ -40,7 +72,7 @@ export function generationTagValues(
   const implicit =
     descriptor.kind === 'pages'
       ? []
-      : implicitTagsFor(appPathFor(descriptor.kind, descriptor.route), concrete);
+      : implicitTagsFor(appPathFor(descriptor.kind, descriptor.route, recorded), concrete);
   const values = new Set(recorded);
   for (const value of implicit) {
     values.add(value);
@@ -50,6 +82,7 @@ export function generationTagValues(
   if (isClass && descriptor.kind === 'app-page') {
     values.add(sharedShellTagOf(entryId));
   }
+  if (usesLiveGet(descriptor)) values.add(liveGetTagOf(entryId));
   return new Set(hostTagsOf([...values]));
 }
 

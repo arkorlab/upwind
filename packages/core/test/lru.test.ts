@@ -60,6 +60,48 @@ describe('lru', () => {
 });
 
 describe('ttlCache', () => {
+  it('distinguishes equal writes without renewing their order or lifetime', () => {
+    let now = 0;
+    const cache = new TtlCache<string, null>(100, 2, () => now);
+    const missing = cache.whileCurrent('a');
+    cache.set('a', null);
+    expect(missing()).toBe(false);
+    const first = cache.whileCurrent('a');
+    expect(first()).toBe(true);
+    cache.set('a', null);
+    expect(first()).toBe(false);
+    cache.set('b', null);
+    const replaced = cache.whileCurrent('a');
+    expect(replaced()).toBe(true);
+    cache.set('c', null);
+    expect(replaced()).toBe(false);
+    const expiring = cache.whileCurrent('b');
+    expect(expiring()).toBe(true);
+    now = 100;
+    expect(expiring()).toBe(false);
+  });
+
+  it('keeps a recent expiry in the byte budget without renewing its age or order', () => {
+    let now = 0;
+    const cache = new TtlCache<string, number>(100, 2, () => now, {
+      maxBytes: 4,
+      sizeOf: () => 2,
+    });
+    cache.set('a', 1);
+    cache.set('b', 2);
+    now = 100;
+    expect([cache.peekStale('a', 25), cache.peekStale('a', 25)]).toStrictEqual([1, 1]);
+    expect(cache.usedBytes).toBe(4);
+    cache.set('c', 3);
+    expect(cache.peekStale('a', 25)).toBeUndefined();
+    expect(cache.peekStale('b', 25)).toBe(2);
+    now = 125;
+    expect(cache.peekStale('b', 25)).toBeUndefined();
+    expect(cache.peekStale('c', 25)).toBeUndefined();
+    expect(cache.get('c')).toBe(3);
+    expect(cache.usedBytes).toBe(2);
+  });
+
   it('bounds retained bytes even when expired keys are never read again', () => {
     let now = 0;
     const cache = new TtlCache<string, Uint8Array>(100, 512, () => now, {

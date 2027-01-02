@@ -2,8 +2,6 @@ import type { AppRuntime, ConfiguredHeaders, ProjectManifest } from '@stayingupw
 import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
-  INVALIDATED_REVISION_HEADER,
-  INVALIDATED_TAGS_HEADER,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_ETAG_HEADER,
   mergeMiddlewareResponseHeaders,
@@ -11,8 +9,6 @@ import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
-  WINDOWED_REVISION_HEADER,
-  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -25,7 +21,7 @@ import {
   unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
 
-import { takeInvalidation, takeWindowedInvalidation } from '../cache/condemned.ts';
+import { responseInvalidations } from '../cache/condemned.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -475,16 +471,6 @@ async function answeredAgain(
   }
 }
 
-/** What a response says its request invalidated one way: the tags, and the revision beside them. */
-function invalidatedUnder(
-  response: Response,
-  tagsHeader: string,
-  revisionHeader: string,
-): { readonly value: string; readonly bound: string | null } | undefined {
-  const value = response.headers.get(tagsHeader);
-  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
-}
-
 /**
  * Keep a mutation's next navigation from seeing a generation older than its invalidation: expired,
  * where it invalidated at once (`takeInvalidation`), and stale, to be regenerated behind that
@@ -492,22 +478,15 @@ function invalidatedUnder(
  * (`takeWindowedInvalidation`). A Function from before the second header says only the first.
  */
 function takeResponseInvalidation(input: PassthroughInput, response: Response): void {
-  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
-  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
-  if (atOnce === undefined && windowed === undefined) {
-    return;
-  }
+  const apply = responseInvalidations(response);
+  if (apply === undefined) return;
   // Without a target or manifest, the deployment id is the provisional scope, as `fetchUpstream`
   // tells the Function (`withScopeRevision`). A cold manifest must not let an Action's next navigation
   // serve an older generation while its lookup is still out. A validated target supplies its
   // scope; otherwise prefer the manifest's, and let the deferred observer take a provisional
   // deployment receipt there once that lookup lands.
   const scopeId = input.scopeId ?? input.manifest?.cache?.scopeId ?? input.app?.deploymentId;
-  if (scopeId !== undefined) {
-    const { memory } = input.runtime;
-    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
-    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
-  }
+  if (scopeId !== undefined) apply(input.runtime.memory, scopeId);
   if (input.manifest === undefined) {
     input.observeInvalidation?.();
   }
@@ -658,8 +637,16 @@ function forwardedHeaders(input: PassthroughInput): Headers {
   );
 }
 
-async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
-  const client = new Request(input.request, {
+function clientForPassthrough(input: PassthroughInput, signal: AbortSignal): Request {
+  // A plain read has the visitor's own signal and no body to replace.
+  // buildPassthroughRequest creates a new request and already strips
+  // platform headers. Only middleware needs a cleaned request before it.
+  const direct =
+    input.middleware === undefined &&
+    input.observedBody === undefined &&
+    (input.request.method === 'GET' || input.request.method === 'HEAD');
+  if (direct) return input.request;
+  return new Request(input.request, {
     headers: stripEdgeHeaders(input.request.headers),
     // Dispatch starts synchronously below. Do not detach a request already aborted at entry.
     signal,
@@ -667,6 +654,10 @@ async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal):
     // runtime that keeps to the standard refuses the request without it.
     ...(input.observedBody !== undefined && { body: input.observedBody, duplex: 'half' }),
   });
+}
+
+async function forwardPassthrough(input: PassthroughInput, signal: AbortSignal): Promise<Response> {
+  const client = clientForPassthrough(input, signal);
   const forwarded =
     input.middleware === undefined ? client : afterMiddleware(client, input.middleware);
   const originRequest = buildPassthroughRequest(

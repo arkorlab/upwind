@@ -33,7 +33,7 @@ import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
-import { handlerQuery, renderQuery, withRouteParameters } from './render-query.ts';
+import { handlerQuery, queryString, renderQuery, withRouteParameters } from './render-query.ts';
 import {
   AFTER_FILES,
   BEFORE_FILES,
@@ -43,6 +43,7 @@ import {
 } from './rewritten-path.ts';
 import {
   appRouteParameters,
+  conflictingParameters,
   isReadOffPath,
   readsAsUnresolved,
   resolvedParams,
@@ -52,7 +53,7 @@ import {
 import { markedCookies, resolveWithCookies } from './routing-cookies.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
-import { HTTP_OK } from './serve.ts';
+import { HTTP_OK, type RenderParameters, type RoutedInput } from './serve.ts';
 import { hasGoRuntime, entrypointKindOf, type Store } from './store.ts';
 
 /**
@@ -86,18 +87,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-function queryString(query: Record<string, string | string[]>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    const items = Array.isArray(value) ? value : [value];
-    for (const item of items) {
-      params.append(key, item);
-    }
-  }
-  const text = params.toString();
-  return text === '' ? '' : `?${text}`;
-}
 
 /**
  * The client's headers as the middleware and the handler after it are given them: without the
@@ -288,7 +277,7 @@ function answeringEntrypoint(store: Store, route: string): Entrypoint | undefine
 }
 
 /**
- * What a route answered, under the status a middleware rewrote the request with.
+ * What a route answered, under the status a middleware continued the request with.
  *
  * Next.js's router puts a middleware's status on the response before the route renders
  * (`res.statusCode = middlewareRes.status`, in `resolve-routes.ts`), and a render that sets none
@@ -303,11 +292,14 @@ export function withRewriteStatus(
   store: Store,
   route: string,
   response: Response,
-  status: number | undefined,
+  { rewriteStatus: status, pagesHeaders }: RoutedInput,
 ): Response {
   if (
     status === undefined ||
     response.status !== HTTP_OK ||
+    // A Pages handler ran on the seeded response. An explicit 200 overrides the middleware,
+    // while a prerender that never ran the handler still needs its status applied here.
+    (pagesHeaders !== undefined && pagesHeaders.applied !== 'none') ||
     answeringEntrypoint(store, route)?.kind === 'app-route'
   ) {
     return response;
@@ -600,7 +592,12 @@ export function landedRoute(
  */
 type Target = NonNullable<ResolveRoutesResult['invocationTarget']> & { separated?: true };
 
-function handlerUrl(store: Store, route: string, target: Target, asked: Asked): string {
+function handlerUrl(
+  store: Store,
+  { route, entrypoint }: { route: string; entrypoint: Entrypoint | undefined },
+  target: Target,
+  asked: Asked,
+): string {
   // A catch-all with an escaped slash is handed over as metadata, preserving its segment
   // boundaries. A prefixed query would override those arrays after decoding and splitting them
   // (RouteModule.prepare), so no route parameter is duplicated there for this render. Nor is one
@@ -615,7 +612,6 @@ function handlerUrl(store: Store, route: string, target: Target, asked: Asked): 
       : target.query;
   const { url } = asked;
   const { basePath, i18n } = store.manifest.config;
-  const entrypoint = answeringEntrypoint(store, route);
   if (
     entrypoint === undefined ||
     url.pathname === target.pathname ||
@@ -687,6 +683,19 @@ export function askedOf(
   return { url: new URL(initURL), rewrite: url };
 }
 
+function separateParameters(
+  store: Store,
+  entry: Entrypoint | undefined,
+  pathname: string,
+  query: Readonly<Record<string, unknown>>,
+): RenderParameters | undefined {
+  if (entry === undefined) return undefined;
+  const collision = conflictingParameters(store, entry, pathname, query);
+  if (collision !== undefined) return collision;
+  const params = appRouteParameters(store, entry.pathname, pathname);
+  return params === undefined ? undefined : { params, query: renderQuery(query) };
+}
+
 /**
  * What routing resolved, as the build filed it. A page resolved under its spelling with a trailing
  * slash is that page. Whatever it resolved to, the URL is looked up without a trailing slash, as
@@ -714,15 +723,28 @@ export function resolvedOf(
       url: `${target.pathname}${queryString(renderQuery(target.query))}`,
     };
   }
-  const params = appRouteParameters(store, page, requestPathname);
+  const entry = answeringEntrypoint(store, page);
+  const separate = separateParameters(store, entry, requestPathname, target.query);
+  const pathname = prerenderedName(store, page, requestPathname);
+  // runEdgeFunction puts matched parameters over the query in the URL itself. Edge SSR
+  // prepares a new WebNextRequest from that URL, including one key per catch-all segment.
+  if (separate !== undefined && entry?.runtime === 'edge') {
+    return {
+      route: page,
+      pathname,
+      url: `${asked.url.pathname}${queryString(separate.query)}`,
+      parameters: separate,
+    };
+  }
+  const params = separate?.params;
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
-  const pathname = prerenderedName(store, page, requestPathname);
-  const unresolved = readsAsUnresolved(store, page, pathname, params ?? spelled);
+  const picked = params ?? spelled;
+  const unresolved = readsAsUnresolved(store, page, pathname, picked);
   const url = handlerUrl(
     store,
-    page,
-    params === undefined && spelled === undefined ? target : { ...target, separated: true },
+    { route: page, entrypoint: entry },
+    picked === undefined ? target : { ...target, separated: true },
     asked,
   );
   // A handler reads its parameters off the path it is handed, which behind a rewrite is the one the
@@ -732,11 +754,8 @@ export function resolvedOf(
     route: page,
     pathname,
     url,
-    ...(params !== undefined && {
-      parameters: {
-        params: unresolved ? resolvedParams(params) : params,
-        query: renderQuery(target.query),
-      },
+    ...(separate !== undefined && {
+      parameters: unresolved ? { ...separate, params: resolvedParams(separate.params) } : separate,
     }),
     ...(spelled !== undefined && {
       parameters: {

@@ -1,6 +1,6 @@
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
-import { carriedGeneration, type CurrentGeneration } from './current.ts';
+import { carriedGeneration, type CurrentGeneration, freshHeldGeneration } from './current.ts';
 import type { AttemptOutcome, AttemptReason, CurrentSummary } from './host.ts';
 import { supersededBy } from './lease.ts';
 import { answeringWhileBusy, settledWithin } from './publishing.ts';
@@ -119,6 +119,10 @@ export async function turnedAway(
     readonly current?: CurrentGeneration | undefined;
   }
 > {
+  // Both a pending render and a publication that overtook it need a view taken after
+  // the busy reply. Share one bounded pull, including its failure and its deadline.
+  let checked: Promise<boolean> | undefined;
+  const pull = (): Promise<boolean> => (checked ??= settledWithin(asked.pull(), false));
   const busy = await answeringWhileBusy(
     runtime,
     {
@@ -128,9 +132,19 @@ export async function turnedAway(
       holderUntil: lease.leaseExpiresAt,
       current: lease.current,
     },
-    asked.pull,
+    pull,
   );
-  return servableRender(busy.publishing)
-    ? busy
-    : { ...busy, current: await laterCarried(runtime, asked, target, lease) };
+  if (servableRender(busy.publishing)) return busy;
+  // The lease holder may have published locally while its identity or tags were being checked.
+  // A busy reply with no current generation predates that publication.
+  if (
+    target.reason === 'miss' &&
+    target.replaces === null &&
+    !lease.current &&
+    asked.entryId !== undefined
+  ) {
+    if (freshHeldGeneration(runtime, asked.entryId) === undefined || !(await pull())) return busy;
+    return { ...busy, current: freshHeldGeneration(runtime, asked.entryId) };
+  }
+  return { ...busy, current: await laterCarried(runtime, { ...asked, pull }, target, lease) };
 }

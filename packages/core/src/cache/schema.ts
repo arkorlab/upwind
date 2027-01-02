@@ -58,7 +58,13 @@ export const routeEntryDescriptorSchema = z.object({
   /** The concrete pathname, or the class template for a shell that serves a class of URLs. */
   pathname: z.string().startsWith('/'),
 });
-export type RouteEntryDescriptor = z.infer<typeof routeEntryDescriptorSchema>;
+export type RouteEntryDescriptor = z.infer<typeof routeEntryDescriptorSchema> & {
+  /**
+   * Native Route Handler fallbacks only. The server and its cache thread
+   * share this descriptor directly. The gateway never accepts an origin.
+   */
+  readonly fallbackOrigin?: string;
+};
 
 export const dataEntryDescriptorSchema = z.object({
   kind: z.enum(DATA_ENTRY_KINDS),
@@ -73,7 +79,7 @@ export const entryDescriptorSchema = z.union([
   routeEntryDescriptorSchema,
   dataEntryDescriptorSchema,
 ]);
-export type EntryDescriptor = z.infer<typeof entryDescriptorSchema>;
+export type EntryDescriptor = RouteEntryDescriptor | DataEntryDescriptor;
 
 /** What a screen may show of a key: never a header value, a query value or the raw key. */
 export const keyDescriptorSchema = z.object({

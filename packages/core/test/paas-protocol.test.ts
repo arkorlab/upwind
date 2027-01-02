@@ -7,17 +7,21 @@ import {
   INVALIDATED_TAGS_HEADER,
   invalidatedTagsMatcher,
   invalidatedTagsValue,
+  parsePublishedRoutes,
   pathFromHeader,
   pathFromHeaders,
   pathHeaders,
   pathHeaderValue,
   PLATFORM_REQUEST_HEADERS,
+  PUBLISHED_ROUTES_HEADER,
+  publishedRoutesValue,
   RESUME_PRERENDER_ESCAPED_HEADER,
   RESUME_PRERENDER_HEADER,
   WINDOWED_REVISION_HEADER,
   WINDOWED_TAGS_HEADER,
 } from '../src/paas/protocol.ts';
 import { PLATFORM_HEADER_PREFIX } from '../src/request/constants.ts';
+import { createId } from '../src/util/id.ts';
 
 /**
  * Next.js names a prerender by the characters its path reads as, and a header value is bytes: a
@@ -113,7 +117,7 @@ describe('the headers a response says its invalidations under', () => {
   const WINDOWED = [WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER];
 
   it('are a pair for each kind, all under the prefix an edge takes off every answer', () => {
-    const names = [...AT_ONCE, ...WINDOWED];
+    const names = [...AT_ONCE, ...WINDOWED, PUBLISHED_ROUTES_HEADER];
 
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => !name.startsWith(PLATFORM_HEADER_PREFIX))).toStrictEqual([]);
@@ -148,5 +152,41 @@ describe('the headers a response says its invalidations under', () => {
     expect(invalidatedTagsValue(fits).length).toBeLessThanOrEqual(LONGEST);
     expect(invalidatedTagsValue(fits).split(',')).toHaveLength(fits.length);
     expect(invalidatedTagsValue(tags)).toBe('*');
+  });
+});
+
+describe('published Route Handlers', () => {
+  const feed = 'ent_111111111111111111111';
+  const news = 'ent_111111111111111111112';
+
+  it('keeps each revision with its entry even for a repeated publication', () => {
+    const routes = new Map([
+      [feed, 7],
+      [news, 9],
+    ]);
+    const value = publishedRoutesValue(routes);
+    expect(parsePublishedRoutes(value)).toStrictEqual(routes);
+    expect(parsePublishedRoutes(`${value},5:${feed}`)).toStrictEqual(routes);
+  });
+
+  it.each(['7:', 'a,b', `7:${feed},9:%`, `7:${feed},9007199254740992:${news}`])(
+    'uses no partial bounds for an unreadable receipt %s',
+    (value) => {
+      expect(parsePublishedRoutes(value)).toBeUndefined();
+    },
+  );
+
+  it('carries every bound the edge can retain, even at the largest revision', () => {
+    const routes = new Map(
+      Array.from(
+        { length: 1024 },
+        (_, index) => [createId('ent'), Number.MAX_SAFE_INTEGER - index] as const,
+      ),
+    );
+    const value = publishedRoutesValue(routes);
+    expect(value.length).toBeLessThan(43 * 1024);
+    expect(parsePublishedRoutes(value)).toStrictEqual(routes);
+    expect(parsePublishedRoutes(`${value},1:${feed}`)).toBeUndefined();
+    expect(parsePublishedRoutes('*')).toBeUndefined();
   });
 });

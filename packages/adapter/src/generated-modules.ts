@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import type { Plugin, ResolveIdResult } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
@@ -5,6 +7,12 @@ import { WASM_ENTRY_MODULE } from './wasm.ts';
 
 /** The app bundle's name in the Function, which the runtime resolves `arkor:app` to. */
 export const APP_MODULE = 'app.cjs';
+
+// Resolve the adapter's Next peer when bundling either target. Its ESM version
+// can be linked without a runtime require of the app's copy of Next.
+export function revalidationModule(): string {
+  return fileURLToPath(import.meta.resolve('next/dist/esm/server/lib/mock-request.js'));
+}
 
 const EMPTY_EDGE_MODULE = 'export default { entries: {} };';
 /**
@@ -60,6 +68,8 @@ export function generatedModulesPlugin(has: {
   return {
     name: 'arkor-generated-modules',
     async resolveId(source, importer, options) {
+      if (source === 'next/dist/server/lib/mock-request.js')
+        return { id: revalidationModule(), external: false };
       if (importer === REQUIRED_CACHE_HOST && source === has.cacheHostModule) {
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- Rolldown supplies its plugin context as `this`.
         const host = await this.resolve(source, undefined, { ...options, skipSelf: true });

@@ -1,7 +1,7 @@
-import { sha256HexOfText } from '@stayingupwind/core/artifact';
 import { readBoundedBody, releaseStream } from '@stayingupwind/core/util';
 
 import { cacheStorage, type FunctionCacheNaming, turnsOfRequest, within } from './artifacts.ts';
+import { digestOf } from './entry-identity.ts';
 import type { ReadBudget } from './read-budget.ts';
 
 /**
@@ -137,9 +137,15 @@ async function standingOf(cache: Cache, key: string): Promise<RecordOf | undefin
 }
 
 /** Let go of what a lookup given up on answers with, once it does. */
-async function releaseLate(lookup: Promise<Response | undefined>): Promise<void> {
+async function releaseLate(lookup: Promise<Response | null | undefined>): Promise<void> {
   const late = await lookup;
   releaseStream(late?.body, 'a record copy that came too late');
+}
+
+/** An optional copy may be ignored when serving. A timeout cannot prove an entry unvisited. */
+function checkedCopy(mode: 'checked' | undefined, bytes?: Uint8Array): Uint8Array | undefined {
+  if (mode === 'checked' && bytes === undefined) throw new Error('inconclusive record copy lookup');
+  return bytes;
 }
 
 /** The scope whose copies these are, and the token that opens it. */
@@ -182,8 +188,8 @@ export class RecordCopies {
     this.#budget = budget;
   }
 
-  async #keyOf(entryId: string): Promise<string> {
-    const secret = await sha256HexOfText(`${this.#token}|record|${entryId}`);
+  #keyOf(entryId: string): string {
+    const secret = digestOf(`${this.#token}|record|${entryId}`);
     return `${this.#naming.copyKeyOrigin}/records/${encodeURIComponent(this.#scopeId)}/${secret}`;
   }
 
@@ -207,7 +213,7 @@ export class RecordCopies {
     try {
       const turn = turns === undefined || (await turns.take(RECORD_COPY_TURN_MS));
       try {
-        const key = await this.#keyOf(entryId);
+        const key = this.#keyOf(entryId);
         const cache = await this.#storage.open(this.#naming.copyCache);
         const standing = await standingOf(cache, key);
         const record = turn ? change.record : undefined;
@@ -250,17 +256,18 @@ export class RecordCopies {
 
   /**
    * The Cache API's answer for the entry, asked in one of the request's turns, as an artifact's
-   * copy is looked up (`COPY_LOOKUPS_AT_ONCE`). None where no turn came in time.
+   * copy is looked up (`COPY_LOOKUPS_AT_ONCE`). Only a completed miss is `null`. No turn in time
+   * gives `undefined`, as does the deadline on the lookup itself.
    */
-  async #lookUp(entryId: string): Promise<Response | undefined> {
+  async #lookUp(entryId: string): Promise<Response | null | undefined> {
     const turns = turnsOfRequest()?.lookups;
     if (turns !== undefined && !(await turns.take(RECORD_COPY_READ_MS))) {
       return undefined;
     }
     try {
-      const key = await this.#keyOf(entryId);
+      const key = this.#keyOf(entryId);
       const cache = await this.#storage.open(this.#naming.copyCache);
-      return await cache.match(key);
+      return (await cache.match(key)) ?? null;
     } finally {
       turns?.give();
     }
@@ -326,28 +333,30 @@ export class RecordCopies {
 
   /**
    * The data center's copy of the entry's record where it holds a later generation than `than`,
-   * or `undefined`: none kept, none in time, one no later, or none that reads as one. Never
-   * rejects.
+   * or `undefined` for no later copy. A checked read reports an inconclusive lookup within
+   * the same deadline. The default remains best effort.
    */
-  async find(entryId: string, than: number): Promise<Uint8Array | undefined> {
+  async find(entryId: string, than: number, mode?: 'checked'): Promise<Uint8Array | undefined> {
     const startedAt = Date.now();
     const lookup = this.#lookUp(entryId);
     try {
       const found = await within(lookup, RECORD_COPY_READ_MS);
+      if (found === null) return undefined;
       if (found === undefined) {
-        // None, or none in time: one that turns up later is let go of unread.
+        // One that turns up later is let go of unread.
         void releaseLate(lookup).catch(() => {
           // A lookup that fails once the read has its answer is no longer the read's to report.
         });
-        return undefined;
+        return checkedCopy(mode);
       }
       const seq = seqOf(found);
       if (seq === undefined || seq <= than || leftOf(startedAt) <= 0) {
         releaseStream(found.body, 'a record copy no later than the one read');
-        return undefined;
+        return seq !== undefined && seq <= than ? undefined : checkedCopy(mode);
       }
-      return await this.#bodyOf(found, startedAt);
+      return checkedCopy(mode, await this.#bodyOf(found, startedAt));
     } catch (error) {
+      if (mode === 'checked') throw error;
       warn('record copy read failed', error);
       return undefined;
     }

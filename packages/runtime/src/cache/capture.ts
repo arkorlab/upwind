@@ -5,9 +5,11 @@ import {
   type RuntimeCacheControl,
   runtimeCacheControlFromHeader,
 } from '@stayingupwind/core/cache';
+import { releaseStream } from '@stayingupwind/core/util';
 
 import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
+import type { FirstBody } from './first-body.ts';
 
 /**
  * What a static render produced, kept for the cache. An App Router page is taken off the
@@ -218,18 +220,35 @@ export function cacheLifetimeOf(response: Response): RuntimeCacheControl | undef
 }
 
 /**
+ * A synthetic request carries neither the visitor's cookies nor their accepted
+ * encodings. Stored route bodies have identity framing (routeBodyHeaders).
+ * Never separate coded bytes from the header needed to interpret them.
+ */
+export function needsLiveGet(headers: Headers): boolean {
+  if (headers.has('set-cookie')) return true;
+  const coding = headers.get('content-encoding');
+  return coding !== null && coding.trim().toLowerCase() !== 'identity';
+}
+
+/**
  * A render kept off the response — a Pages Router page, a route handler — with the lifetime its
  * `cache-control` states. `undefined` for a response that is not to be cached. One no generation
  * could hold is read no further than it takes to know that, and fails the capture.
  */
-async function captureResponse(response: Response): Promise<CapturedRender | undefined> {
+async function captureResponse(
+  response: Response,
+  firstBody?: FirstBody,
+): Promise<CapturedRender | undefined> {
   const cacheControl = cacheLifetimeOf(response);
   if (cacheControl === undefined) {
-    await response.body?.cancel();
+    // A direct body can be application-owned and never acknowledge cancellation.
+    releaseStream(response.body, 'the render cannot be kept');
     return undefined;
   }
-  const html =
-    response.body === null ? new Uint8Array() : await readWithin(response.body, MAX_CAPTURED_BYTES);
+  let html: Uint8Array | undefined;
+  if (response.body === null) html = new Uint8Array();
+  else if (firstBody === undefined) html = await readWithin(response.body, MAX_CAPTURED_BYTES);
+  else html = await firstBody.read(response.body, MAX_CAPTURED_BYTES);
   if (html === undefined) {
     throw new Error(`the render is larger than the ${MAX_CAPTURED_BYTES} bytes a generation holds`);
   }
@@ -282,6 +301,8 @@ export async function renderAppPage(
 export async function renderCaptured(
   kind: RouteEntryKind,
   invoke: (meta: CaptureMeta) => Promise<Response>,
+  onPrivateRoute?: () => void,
+  firstBody?: FirstBody,
 ): Promise<CapturedRender | undefined> {
   if (kind === 'app-page') {
     const render = await renderAppPage(invoke);
@@ -295,9 +316,13 @@ export async function renderCaptured(
   // The 404 page can itself be regenerated with status 404. Only a blocking fallback handed to
   // render404 needs the notFound signal that keeps the client router from reloading the document.
   const page = kind === 'pages' ? { missing: false } : undefined;
-  const render = await captureResponse(
-    await invoke({ requestMeta: {}, expectNoResponse: false, page }),
-  );
+  const response = await invoke({ requestMeta: {}, expectNoResponse: false, page });
+  if (kind === 'app-route' && needsLiveGet(response.headers)) {
+    releaseStream(response.body, 'the GET needs the visitor’s request');
+    if (cacheLifetimeOf(response) !== undefined) onPrivateRoute?.();
+    return undefined;
+  }
+  const render = await captureResponse(response, firstBody);
   if (render === undefined || page === undefined) return render;
   return page.missing
     ? { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) }

@@ -6,19 +6,22 @@ import {
 } from '@stayingupwind/core/cache';
 
 import type { NodeHandler } from '../app-module.ts';
+import { foundPrivateRoute, retirePrivateRoute } from '../dynamic-misses.ts';
 import type { Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
-import { asRegeneration } from './context.ts';
 import {
   type CurrentGeneration,
   forgetRecord,
   forgetRecordBefore,
+  type PendingRecordLookup,
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
-import { generationTags, generationTagValues } from './generation-tags.ts';
+import { checkFirstLease, requestFirstLease } from './first-lease.ts';
+import { firstRoute, stopOfferingFirst } from './first-route.ts';
+import { generationTags } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
 import {
   type AttemptOutcome,
@@ -45,19 +48,20 @@ import {
   answeringAtOnce,
   answeringUntilSettled,
   answeringWhenSuperseded,
+  type CompletedRender,
   givingBack,
+  keepWrittenGet,
   lettingGo,
   publishingKeyOf,
 } from './publishing.ts';
-import type { CacheRuntime } from './runtime.ts';
+import type { CacheRuntime, Publishing } from './runtime.ts';
 import {
   generationHeadersFor,
   PAGES_FALLBACK_PRIVACY,
   type StaticPagesManifest,
   type StaticRender,
-  staticPageRender,
 } from './static-pages.ts';
-import { renderStatically } from './static-render.ts';
+import { RenderFailureError, renderForRegeneration } from './static-render.ts';
 import { uploaderFor } from './uploads.ts';
 
 /**
@@ -87,14 +91,6 @@ const OCTET_STREAM = 'application/octet-stream';
 const ROUTE_BODY = 'route-body';
 /** The artifact role and representation of a Pages Router page's data. */
 const PAGES_DATA = 'pages-data';
-/**
- * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
- * render is told of (`StaticRenderInput.onDemandToken`).
- */
-const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
-  'invalidated',
-  'manual',
-]);
 const HTTP_OK = 200;
 const HTTP_SERVER_ERROR = 500;
 
@@ -103,11 +99,15 @@ interface RegenerationTarget extends StaticRouteParameters {
   /** The already selected build's class/member classification; never part of the entry's key. */
   readonly isClass?: boolean | undefined;
   readonly reason: AttemptReason;
+  /** A live GET completing a manual refresh still joins a concurrent regeneration. */
+  readonly refreshRouteData?: boolean;
   /** The request headers Next.js lets the render see (`allowHeader`); none by default. */
   readonly allowHeader?: readonly string[] | undefined;
   readonly observation?: ServedObservation | undefined;
   /** A Pages Router page's data route, which its data output is recorded under. */
   readonly dataPathname?: string | undefined;
+  /** Resolve all tags for a manual retirement only if the previous generation must go. */
+  readonly retirementTags?: () => Promise<readonly string[]>;
   /**
    * The generation the request judged and would replace — `null` for an entry it found none of —
    * where it judged one (`supersededBy`); absent where it did not say.
@@ -117,11 +117,13 @@ interface RegenerationTarget extends StaticRouteParameters {
 
 export interface RegenerationInput {
   readonly runtime: CacheRuntime;
+  /** An unlisted GET rendered while its original record read is still in flight. */
+  readonly pendingGet?: PendingRecordLookup | undefined;
   /** The request that asked, for its host and the headers the render may see. */
   readonly request: Request;
   readonly handler: NodeHandler;
   readonly target: RegenerationTarget;
-  /** The Store's immutable build manifest; runtime proof is earned inside renderStatic. */
+  /** The Store's immutable build manifest; runtime proof is earned inside renderForRegeneration. */
   readonly staticPagesManifest?: StaticPagesManifest | undefined;
   /**
    * The token `next build` generated for this build, which says a request may make Next.js render
@@ -146,7 +148,7 @@ export type RegenerationOutcome =
   | {
       readonly kind: 'busy';
       /**
-       * The render this isolate is publishing of the entry, which holds the lease, as its
+       * The render this isolate is publishing of the entry, as its
        * generation answers (`Publishing`): what a visitor is answered with rather than a page of
        * their own. Absent where the lease is another isolate's, or this one's render is not one to
        * answer with now.
@@ -171,7 +173,12 @@ export type RegenerationOutcome =
       readonly publishing?: CapturedRender | undefined;
       readonly current?: CurrentGeneration | undefined;
     }
-  | { readonly kind: 'skipped'; readonly render: CapturedRender | undefined }
+  | {
+      readonly kind: 'skipped';
+      readonly render: CapturedRender | undefined;
+      /** The GET needs the visitor's request. Its synthetic response cannot be reused. */
+      readonly privateRoute?: true;
+    }
   | { readonly kind: 'refused'; readonly reason: string }
   | {
       readonly kind: 'failed';
@@ -187,59 +194,16 @@ export type RegenerationOutcome =
 
 /** What the publish of a render came to, once the host has answered it. */
 export type PublishOutcome =
-  | { readonly kind: 'published'; readonly generationId: string }
+  | {
+      readonly kind: 'published';
+      readonly generationId: string;
+      readonly record?: { readonly entryId: string; readonly revision: number };
+    }
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'failed'; readonly error: string };
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * A render that failed: one that threw — which the bridge answers with a server error — or that
- * answered one. What an expired entry's generation is kept answering for (`renderFailed`).
- */
-class RenderFailureError extends Error {
-  constructor(status: number, options?: ErrorOptions) {
-    super(`the render answered ${String(status)}`, options);
-    this.name = 'RenderFailureError';
-  }
-}
-
-/**
- * Render the entry statically (`renderStatically`) and keep what a cache would; nothing is
- * answered. The render's reads are a regeneration's (`asRegeneration`), each noted under the tags
- * it was judged under (`HeldTags`), and the build's token tells Next.js that somebody asked for it
- * where somebody did (`ON_DEMAND_REASONS`).
- */
-async function renderStatic(
-  input: RegenerationInput,
-  attemptId: string,
-  held: HeldTags,
-): Promise<StaticRender | undefined> {
-  const { target } = input;
-  const { request, captured, answered } = await renderStatically({
-    request: input.request,
-    handler: input.handler,
-    kind: target.descriptor.kind,
-    pathname: target.descriptor.pathname,
-    parameters: target.parameters,
-    routeParams: target.routeParams,
-    renderPathname: target.renderPathname,
-    prepareQuery: target.prepareQuery,
-    allowHeader: target.allowHeader,
-    onDemandToken: ON_DEMAND_REASONS.has(target.reason) ? input.previewToken : undefined,
-    invocationId: attemptId,
-    waitUntil: input.waitUntil,
-    run: (work) => input.run(() => asRegeneration(() => held.run(work))),
-  });
-  // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
-  // not a page dynamic here, which answers what it renders, and not to be remembered as one.
-  if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
-    throw new RenderFailureError(answered);
-  }
-  if (captured === undefined) return undefined;
-  return staticPageRender(input, request, captured);
 }
 
 interface Uploads {
@@ -391,12 +355,10 @@ interface Made {
 
 function commitRequest(
   input: RegenerationInput,
-  lease: Leased,
   render: StaticRender,
   made: Made,
-): CommitRequest {
+): Omit<CommitRequest, 'fencingToken'> {
   return {
-    fencingToken: lease.fencingToken,
     observedTagRevision: made.observedTagRevision,
     heldTagRevisions: made.heldTagRevisions,
     generation: {
@@ -426,6 +388,8 @@ function commitRequest(
  */
 export const TAG_SYNC_DEADLINE_MS = 10_000;
 
+export type PrepareCommit = typeof commitRequest;
+
 /**
  * Upload what the render made and commit it, behind whoever was answered from the render, and keep
  * the lease until the host has answered. Never throws: a publish that fails or is refused is
@@ -434,40 +398,40 @@ export const TAG_SYNC_DEADLINE_MS = 10_000;
 async function publish(
   input: RegenerationInput,
   lease: Leased,
-  rendered: {
-    readonly render: CapturedRender;
-    readonly observedTagRevision: number;
-    readonly held: HeldTags;
-    readonly began: number;
-  },
-  stopHeartbeat: () => void,
+  rendered: CompletedRender,
+  stopHeartbeat?: () => void,
 ): Promise<PublishOutcome> {
   const { runtime, target } = input;
-  const { render, observedTagRevision, held, began } = rendered;
-  // Called as the render is made, ahead of everything its publish waits for.
-  const at = nowMs();
+  const { render, observedTagRevision, held, began, at } = rendered;
   let published: DecodedGenerationPack | undefined;
   try {
-    // Ahead of the uploads: a render the contract will not take is one whose outputs are not
-    // worth sending, and what says so is `generationTags`.
-    const tags = generationTags(target.descriptor, render, lease.entryId, target.isClass);
-    const uploads = await upload(input, lease, render);
-    // What the render's view held of each of its tags (`HeldTags`), its reads over with it.
-    const values = tags.map((tag) => tag.value);
-    const heldTagRevisions = held.of(values, observedTagRevision);
-    const committed = await runtime.host.commit(
-      lease.attemptId,
-      commitRequest(input, lease, render, {
-        at,
-        uploads,
-        tags,
+    let committed = lease.completed;
+    if (committed === undefined) {
+      // Do not upload the outputs of a generation that exceeds the tag limit.
+      const tags = generationTags(target.descriptor, render, lease.entryId, target.isClass);
+      const uploads = await upload(input, lease, render);
+      const heldTagRevisions = held.of(
+        tags.map((tag) => tag.value),
         observedTagRevision,
-        heldTagRevisions,
-      }),
-    );
+      );
+      const made = { at, uploads, tags, observedTagRevision, heldTagRevisions };
+      committed = await runtime.host.commit(lease.attemptId, {
+        ...commitRequest(input, render, made),
+        fencingToken: lease.fencingToken,
+      });
+    }
     if (committed.kind === 'published') {
+      if (committed.standing === true && target.descriptor.kind === 'app-route') {
+        keepWrittenGet(runtime, lease, rendered);
+      }
       published = await publishedRecordOf(committed.record, lease.entryId, committed.generationId);
-      return { kind: 'published', generationId: committed.generationId };
+      // A large record can stay in KV. Its revision still retires earlier copies on the edge.
+      const revision = published?.header.revision ?? committed.recordRevision;
+      return {
+        kind: 'published',
+        generationId: committed.generationId,
+        ...(revision !== undefined && { record: { entryId: lease.entryId, revision } }),
+      };
     }
     runtime.log('regeneration not published', {
       pathname: target.descriptor.pathname,
@@ -476,9 +440,10 @@ async function publish(
     });
     return { kind: 'refused', reason: committed.reason };
   } catch (error) {
+    if (lease.completed !== undefined) return { kind: 'failed', error: detail(error) };
     return { kind: 'failed', error: await giveUp(input, lease, { error, began }) };
   } finally {
-    stopHeartbeat();
+    stopHeartbeat?.();
     // Whatever came of it. A read begun since the render let go of the entry may have kept the
     // generation it replaces; published, that is not what the host serves, and refused — another
     // attempt's won — or failed with its commit landed and the answer lost, it may not be either.
@@ -486,7 +451,9 @@ async function publish(
     // from now: a read would ask a host that may answer with the generation it replaced for as long
     // as its own cache keeps it.
     if (published === undefined) {
-      forgetRecord(runtime, lease.entryId);
+      // A later publication may have landed while the first commit was coming back.
+      if (lease.completed === undefined) forgetRecord(runtime, lease.entryId);
+      else forgetRecordBefore(runtime, lease.entryId, 1);
     } else {
       rememberRecord(runtime, lease.entryId, published);
     }
@@ -501,6 +468,11 @@ async function publish(
  */
 export async function regenerate(input: RegenerationInput): Promise<RegenerationOutcome> {
   const { runtime, target } = input;
+  // The edge may still be asking for the former shared generation. A manual call can
+  // explicitly publish a public replacement, but visitors need only their own handler.
+  if (target.reason !== 'manual' && foundPrivateRoute(runtime, target.descriptor)) {
+    return { kind: 'skipped', render: undefined, privateRoute: true };
+  }
   // This isolate's own regeneration of the entry, its render made and its publish out, holds the
   // lease: the host would turn this one away. Its render answers instead of a page of the visitor's
   // own — the page every request after the publish is answered with — while the view of the tags
@@ -511,9 +483,66 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   // answers the lease.
   const kept = entryId === undefined ? undefined : runtime.publishing.get(entryId);
   const atOnce = answeringAtOnce(runtime, target.reason, entryId);
-  if (atOnce !== undefined) {
+  if (atOnce !== undefined)
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
+  // Never let an inconclusive read start a lease beside another publication.
+  if (kept !== undefined && input.pendingGet !== undefined) return { kind: 'busy' };
+  // A GET can already have ended while its pull is still out. Check the outstanding
+  // lease as usual. A second speculative render could return a different response.
+  if (
+    kept === undefined &&
+    target.reason === 'miss' &&
+    target.replaces === null &&
+    target.descriptor.kind === 'app-route'
+  ) {
+    return firstRoute(
+      input,
+      entryId,
+      (held, body) => renderForRegeneration(input, crypto.randomUUID(), held, body),
+      (first) => withLease(input, entryId, undefined, first),
+    );
   }
+  const outcome = await withLease(input, entryId, kept);
+  if (outcome.kind === 'accepted') input.waitUntil(outcome.published);
+  return outcome;
+}
+
+async function acquire(
+  input: RegenerationInput,
+  entryId: string | undefined,
+  first?: CompletedRender,
+): Promise<AttemptOutcome | Extract<RegenerationOutcome, { kind: 'accepted' | 'refused' }>> {
+  const { runtime, target } = input;
+  let lease: AttemptOutcome;
+  try {
+    lease =
+      first === undefined
+        ? await runtime.host.startAttempt(attemptRequestOf(target))
+        : await requestFirstLease(input, entryId, first, commitRequest);
+  } catch (error) {
+    const reason =
+      error instanceof CacheHostError ? `${error.code}: ${error.message}` : detail(error);
+    const { pathname } = target.descriptor;
+    runtime.log('regeneration not started', { pathname, detail: reason });
+    return { kind: 'refused', reason };
+  }
+  if (first !== undefined) {
+    // A combined grant and commit leaves no live lease. Keep the original
+    // publishing entry until the record has been verified and installed.
+    if (lease.kind === 'leased' && lease.completed !== undefined)
+      return { kind: 'accepted', render: first.render, published: publish(input, lease, first) };
+    stopOfferingFirst(runtime, entryId, first);
+  }
+  return lease;
+}
+
+async function withLease(
+  input: RegenerationInput,
+  entryId: string | undefined,
+  kept: Publishing | undefined,
+  first?: CompletedRender,
+): Promise<RegenerationOutcome> {
+  const { runtime, target } = input;
   // The view of the tags the render will judge its data-cache reads against, brought up to date
   // whatever the hold says: the revision it stands at is what the commit claims the render knew,
   // and a claim older than the render is one the host refuses the generation for. Pulled beside
@@ -524,20 +553,16 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   // since. Handed to the runtime as well, whatever the lease says: a pull cut off with its request
   // would be the one every later sync of this isolate joins for a hold (`TagState.sync`).
   const askedAt = nowMs();
-  const synced = runtime.tags.sync(runtime.host, askedAt, { force: true });
+  // A first GET already rendered against an earlier view. Its pull may let later requests
+  // share the render, but its publication can claim no part of it.
+  const synced = runtime.tags.sync(runtime.host, askedAt, { force: first === undefined });
   input.waitUntil(synced);
-  let lease: AttemptOutcome;
-  try {
-    lease = await runtime.host.startAttempt(attemptRequestOf(target));
-  } catch (error) {
-    const reason =
-      error instanceof CacheHostError ? `${error.code}: ${error.message}` : detail(error);
-    runtime.log('regeneration not started', {
-      pathname: target.descriptor.pathname,
-      detail: reason,
-    });
-    return { kind: 'refused', reason };
+  if (entryId !== undefined && kept?.leasing !== undefined) {
+    const answer = await checkFirstLease(input, { kept, entryId, askedAt, synced });
+    if (answer !== undefined) return answer;
   }
+  const lease = await acquire(input, entryId, first);
+  if (lease.kind === 'refused' || lease.kind === 'accepted') return lease;
   // A pull of the tags asked for once the host's answer is in: what it has recorded since its word.
   const pullAfresh = (): Promise<boolean> => {
     const pulled = runtime.tags.sync(runtime.host, nowMs(), { force: true });
@@ -573,6 +598,9 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   runtime.publishing.delete(key);
   const began = performance.now();
   const stopHeartbeat = heartbeat(input, lease);
+  if (first !== undefined) {
+    return publishRender(input, lease, first, { key, stopHeartbeat, share: 'after-pull' });
+  }
   // What the render's reads were judged against, of each tag they were judged under (`HeldTags`).
   const held = new HeldTags();
   // The view the render's reads are judged against: its revision, and the marks it had let go of.
@@ -587,14 +615,16 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
     });
     observed = { tagRevision: runtime.tags.revision, losses: runtime.tags.losses.count };
     failureStage = 'render';
-    captured = await renderStatic(input, lease.attemptId, held);
+    const rendered = await renderForRegeneration(input, lease.attemptId, held);
     // What the render read is all read: work it left behind its answer reads in its context still.
     held.close();
-    if (captured === undefined) {
+    if (rendered === 'private-route') return await retirePrivateRoute(input, lease, stopHeartbeat);
+    if (rendered === undefined) {
       stopHeartbeat();
       await abandon(input, lease, 'skipped');
       return { kind: 'skipped', render: undefined };
     }
+    captured = rendered;
     if (captured.status >= HTTP_SERVER_ERROR) {
       // A server error is the render failing, however it said so: kept, it would be the entry's
       // answer until its lifetime ran out. Whatever generation the entry has keeps answering, as
@@ -611,38 +641,47 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
       ...(error instanceof RenderFailureError && { renderFailed: true }),
     };
   }
+  return publishRender(
+    input,
+    lease,
+    {
+      render: captured,
+      observedTagRevision: observed.tagRevision,
+      observedLosses: observed.losses,
+      observedAt: askedAt,
+      held,
+      began,
+      at: nowMs(),
+    },
+    { key, stopHeartbeat, share: viewed ? 'now' : 'never' },
+  );
+}
+
+/** A leased render, shared while it publishes only under the tag view it actually read. */
+function publishRender(
+  input: RegenerationInput,
+  lease: Leased,
+  completed: CompletedRender,
+  options: {
+    readonly key: string;
+    readonly stopHeartbeat: () => void;
+    readonly share: 'now' | 'never' | 'after-pull';
+  },
+): RegenerationOutcome {
+  const { runtime } = input;
   // What this isolate holds of the entry is the generation the render replaces. Let go of it with
   // the answer rather than with the commit, so that a request after the answer asks the host —
   // which says the same until the commit has landed, and the replacement from then on — however
   // long this isolate then takes to hear the commit answered.
   forgetRecord(runtime, lease.entryId);
-  const publishing = publish(
-    input,
-    lease,
-    { render: captured, observedTagRevision: observed.tagRevision, held, began },
-    stopHeartbeat,
-  );
-  // Kept to answer for the entry only where its own pull answered. One that did not was rendered
-  // against a view older than the moment it asked for one, which its answers would be judged from.
-  const published = viewed
-    ? answeringUntilSettled(
-        runtime,
-        key,
-        {
-          render: { ...captured, headers: generationHeadersFor(target.descriptor.kind, captured) },
-          attemptId: lease.attemptId,
-          tags: [
-            ...generationTagValues(target.descriptor, captured, lease.entryId, target.isClass),
-          ],
-          observedTagRevision: observed.tagRevision,
-          observedLosses: observed.losses,
-          held,
-          observedAt: askedAt,
+  const publishing = publish(input, lease, completed, options.stopHeartbeat);
+  const published =
+    options.share === 'never'
+      ? publishing
+      : answeringUntilSettled(input, lease, completed, {
+          key: options.key,
+          renderedBeforePull: options.share === 'after-pull',
           published: publishing,
-        },
-        publishing,
-      )
-    : publishing;
-  input.waitUntil(published);
-  return { kind: 'accepted', render: captured, published };
+        });
+  return { kind: 'accepted', render: completed.render, published };
 }

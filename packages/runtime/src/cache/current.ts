@@ -9,6 +9,7 @@ import {
 } from '@stayingupwind/core/cache';
 import { withDeadline } from '@stayingupwind/core/util';
 
+import { entryMemoKey } from '../generation-source.ts';
 import { nowMs } from './clock.ts';
 import type { CacheRuntime, RecordRead } from './runtime.ts';
 import { servable } from './servable.ts';
@@ -27,7 +28,7 @@ export interface CurrentGeneration {
 
 export type CurrentLookup =
   | { readonly kind: 'generation'; readonly current: CurrentGeneration }
-  | { readonly kind: 'none'; readonly entryId: string }
+  | { readonly kind: 'none'; readonly entryId: string; readonly newerUnavailable?: true }
   | {
       readonly kind: 'unavailable';
       readonly entryId: string;
@@ -148,7 +149,7 @@ const NEWER_RECORD_DEADLINE_MS = 200;
 
 /**
  * A record of the entry later than the one at `than`, where the host keeps one nearer than its read
- * (`readNewerRecord`): `undefined` for none, none in time, or a host without any.
+ * (`readNewerRecord`): `undefined` for none or a host without any, `null` for a failed read.
  */
 async function newerPack(
   runtime: CacheRuntime,
@@ -159,7 +160,7 @@ async function newerPack(
     /** Given for a background lookup's read, which this keeps going behind it and rethrows. */
     readonly waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
   },
-): Promise<DecodedGenerationPack | undefined> {
+): Promise<DecodedGenerationPack | undefined | null> {
   const { host } = runtime;
   if (host.readNewerRecord === undefined) {
     return undefined;
@@ -167,7 +168,9 @@ async function newerPack(
   // The read, the decoding and the check together under the deadline: a record is hashed to be
   // checked, and a long one past a quick read would keep the document waiting all the same.
   const read = async (): Promise<DecodedGenerationPack | undefined> => {
-    const bytes = await host.readNewerRecord?.(entryId, than);
+    // A cached miss alone cannot settle a generated-only check. The caller still decides
+    // whether an inconclusive read should let a visitor render (finishLookup).
+    const bytes = await host.readNewerRecord?.(entryId, than, than === 0 ? 'checked' : undefined);
     if (bytes === undefined) return undefined;
     const pack = await recordPackOf(bytes, entryId);
     if (pack?.header.scopeId !== runtime.scopeId)
@@ -188,7 +191,7 @@ async function newerPack(
     if (background !== undefined) throw error;
     // What the read found is answered as it would have been without the host's later record.
     runtime.log('later delivery record not read', { entryId, detail: detail(error) });
-    return undefined;
+    return null;
   }
 }
 
@@ -216,9 +219,13 @@ async function land(runtime: CacheRuntime, entryId: string, read: RecordRead): P
     const pack = await read.pack;
     if (runtime.recordReads.get(entryId) === read) {
       runtime.recordMemo.set(entryId, pack);
+      if (pack === null && read.lateGet === true)
+        read.missHeld = runtime.recordMemo.whileCurrent(entryId);
     }
   } catch {
     // What went wrong is for the requests that waited on the read to say, under their deadlines.
+    // A failed or invalid read also retires any previous GET left for a slow read.
+    if (runtime.recordReads.get(entryId) === read) runtime.recordMemo.delete(entryId);
   } finally {
     if (runtime.recordReads.get(entryId) === read) {
       runtime.recordReads.delete(entryId);
@@ -247,6 +254,13 @@ function stillOut(runtime: CacheRuntime): Map<RecordRead, number> {
   return reads;
 }
 
+/** A previous GET stays in the memo's byte budget only for visitors sharing this read. */
+function discardRead(runtime: CacheRuntime, entryId: string, read: RecordRead): void {
+  if (read.lateGet === true && runtime.recordMemo.peek(entryId)?.stale === true)
+    runtime.recordMemo.delete(entryId);
+  runtime.recordReads.delete(entryId);
+}
+
 /**
  * Let go of the reads begun more than a hold ago, which no request joins any more, and of the
  * oldest beyond the budget. A read leaves on its own only once it settles (`land`), and one the
@@ -259,7 +273,7 @@ function sweepReads(runtime: CacheRuntime, now: number): void {
     if (reads.size < MAX_RECORD_READS && now - read.startedAt < runtime.holdMs) {
       return;
     }
-    reads.delete(entryId);
+    discardRead(runtime, entryId, read);
   }
 }
 
@@ -295,7 +309,7 @@ function sharedRead(
   out.set(read, began);
   // Taken out before it is put back, so that the reads stand in the order they were begun, and
   // the ones past their hold are the first to be let go.
-  runtime.recordReads.delete(entryId);
+  if (joined !== undefined) discardRead(runtime, entryId, joined);
   sweepReads(runtime, now);
   runtime.recordReads.set(entryId, read);
   waitUntil(land(runtime, entryId, read));
@@ -399,12 +413,12 @@ export async function entryIdOf(
   runtime: CacheRuntime,
   descriptor: RouteEntryDescriptor,
 ): Promise<string> {
-  const key = JSON.stringify([descriptor.kind, descriptor.route, descriptor.pathname]);
+  const key = entryMemoKey(descriptor);
   const known = runtime.entryIds.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const { entryId } = await deriveEntry(runtime.scopeId, descriptor);
+  if (known !== undefined) return known;
+  const entryId =
+    runtime.host.entryIdFor?.(runtime.scopeId, descriptor) ??
+    (await deriveEntry(runtime.scopeId, descriptor)).entryId;
   runtime.entryIds.set(key, entryId);
   return entryId;
 }
@@ -429,7 +443,7 @@ function worse(a: Validity, b: Validity): Validity {
  * another isolate's invalidation reaches the record, which is what is being judged, within the lag
  * its own read already has.
  */
-function judged(runtime: CacheRuntime, pack: DecodedGenerationPack, now: number): Validity {
+export function judged(runtime: CacheRuntime, pack: DecodedGenerationPack, now: number): Validity {
   const { header } = pack;
   const { validity: recorded } = evaluateFreshness({
     policy: header.policy,
@@ -476,13 +490,14 @@ export async function carriedGeneration(
 function laterOf(
   runtime: CacheRuntime,
   entryId: string,
-  newer: DecodedGenerationPack | undefined,
+  newer: DecodedGenerationPack | null | undefined,
   than: number,
 ): DecodedGenerationPack | undefined {
   const held = runtime.recordMemo.get(entryId) ?? undefined;
   const later = [newer, held].filter((candidate): candidate is DecodedGenerationPack => {
     return (
       candidate !== undefined &&
+      candidate !== null &&
       candidate.header.seq > than &&
       servable(candidate.header.status, candidate.header.headers)
     );
@@ -513,16 +528,22 @@ export async function currentGeneration(
   let until: number | undefined;
   const waitedFrom = performance.now();
   try {
-    const remembered = runtime.recordMemo.get(entryId);
-    if (remembered === undefined) {
+    // GETs sharing one slow read can use their last verified record (lateRoute).
+    // Keep it in the same byte budget until the read lands. A normal lookup still reads
+    // through an elapsed hold, including a cached absence.
+    const remembered = runtime.recordMemo.peek(entryId);
+    if (remembered === undefined || remembered.stale) {
+      if (remembered !== undefined && descriptor.kind !== 'app-route')
+        runtime.recordMemo.delete(entryId);
       read = sharedRead(runtime, entryId, now, waitUntil);
       const began = readsOut.get(runtime)?.get(read);
       until = began === undefined ? 0 : began + RECORD_READ_LIFETIME_MS;
       pack = await withDeadline(read.pack, RECORD_DEADLINE_MS, 'delivery record');
     } else {
-      pack = remembered;
+      pack = remembered.value;
     }
   } catch (error) {
+    if (read !== undefined && descriptor.kind === 'app-route') read.lateGet = true;
     runtime.log('delivery record not read', { entryId, detail: detail(error) });
     return {
       kind: 'unavailable',
@@ -543,12 +564,22 @@ function freshMemo(
   runtime: CacheRuntime,
   entryId: string,
   pack: DecodedGenerationPack | null | undefined,
-): CurrentLookup | undefined {
+): Extract<CurrentLookup, { kind: 'generation' }> | undefined {
   if (pack === undefined || pack === null) return undefined;
   const validity = judged(runtime, pack, nowMs());
   return SEVERITY[validity] === SEVERITY.fresh
     ? { kind: 'generation', current: { entryId, pack, validity } }
     : undefined;
+}
+
+/** A commit that overtook a first render, judged again without a second gateway or Cache API read. */
+export function freshHeldGeneration(
+  runtime: CacheRuntime,
+  entryId: string,
+): CurrentGeneration | undefined {
+  const pack = runtime.recordMemo.get(entryId);
+  if (pack === undefined || pack === null || !servableRecord(pack)) return undefined;
+  return freshMemo(runtime, entryId, pack)?.current;
 }
 
 /** Join the exact primary call within its original lifetime, even if the mutable join table changed. */
@@ -665,7 +696,7 @@ export async function lateGeneration(
 }
 
 /** The existing optional newer-record decision, within a background lookup's remaining lifetime. */
-async function finishLookup(
+export async function finishLookup(
   runtime: CacheRuntime,
   snapshot: {
     readonly entryId: string;
@@ -677,22 +708,14 @@ async function finishLookup(
   foregroundMs = NEWER_RECORD_DEADLINE_MS,
 ): Promise<CurrentLookup> {
   const { entryId, pack, validity, now } = snapshot;
-  const remaining = background === undefined ? foregroundMs : background.until - performance.now();
-  if (remaining <= 0) return { kind: 'unavailable', entryId };
+  const budget =
+    background === undefined
+      ? { deadlineMs: foregroundMs }
+      : { deadlineMs: background.until - performance.now(), waitUntil: background.waitUntil };
+  if (budget.deadlineMs <= 0) return { kind: 'unavailable', entryId };
   const than = pack?.header.seq ?? 0;
-  const newer = laterOf(
-    runtime,
-    entryId,
-    await newerPack(
-      runtime,
-      entryId,
-      than,
-      background === undefined
-        ? { deadlineMs: foregroundMs }
-        : { deadlineMs: remaining, waitUntil: background.waitUntil },
-    ),
-    than,
-  );
+  const candidate = await newerPack(runtime, entryId, than, budget);
+  const newer = laterOf(runtime, entryId, candidate, than);
   if (background !== undefined && performance.now() >= background.until)
     return { kind: 'unavailable', entryId };
   // A background read can take seconds. Rejudge after its last wait, including local invalidations.
@@ -710,6 +733,9 @@ async function finishLookup(
     const state = held === newer ? later : judged(runtime, held, observedAt);
     return { kind: 'generation', current: { entryId, pack: held, validity: state } };
   }
-  if (pack === null || standing === undefined) return { kind: 'none', entryId };
+  // A visitor may render on a cached miss even if a nearer copy could not be checked.
+  // That miss cannot establish absence for a generated-only revalidation.
+  if (pack === null || standing === undefined)
+    return { kind: 'none', entryId, ...(candidate === null && { newerUnavailable: true }) };
   return { kind: 'generation', current: { entryId, pack, validity: standing } };
 }

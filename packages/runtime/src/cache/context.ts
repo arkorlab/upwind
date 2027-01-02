@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { rememberPublishedRoute } from '@stayingupwind/core/paas';
+
 import type { EntryTables } from '../entries.ts';
 import type { Run } from '../node-bridge.ts';
 import { withClock } from './clock.ts';
@@ -239,12 +241,32 @@ function recordedTags(): RecordedTags {
  */
 export class InvalidatedTags {
   readonly #atOnce = recordedTags();
+  #published: Map<string, number> | undefined;
   readonly #calls = new HeldCalls();
   /**
    * The tags the request invalidated with a window, and the revision that bounds them: what the
    * host recorded before the response's headers were written, as for the ones invalidated at once.
    */
   readonly windowed = recordedTags();
+
+  /**
+   * A successful manual publication retires earlier copies of just this route. Keep it
+   * apart from invalidations, and keep the bound of each GET the response published.
+   */
+  retireBefore({
+    entryId,
+    revision,
+  }: {
+    readonly entryId: string;
+    readonly revision: number;
+  }): void {
+    this.#published ??= new Map();
+    rememberPublishedRoute(this.#published, entryId, revision);
+  }
+
+  get published(): ReadonlyMap<string, number> | undefined {
+    return this.#published;
+  }
 
   /** The tags the request invalidated at once. */
   get tags(): Set<string> {
@@ -368,7 +390,8 @@ export function requestContext(): RequestContext | undefined {
  * hands over are told apart by from any other render's (`keepWrite`, `heldOut`).
  */
 export interface Regeneration {
-  readonly kind: 'regeneration';
+  /** A Route Handler cannot receive the build's preview token to force a data refresh. */
+  readonly kind: 'regeneration' | 'on-demand-route';
 }
 
 const regenerations = new AsyncLocalStorage<Regeneration>();
@@ -378,8 +401,11 @@ const regenerations = new AsyncLocalStorage<Regeneration>();
  * a tag invalidation made stale (`PlatformFetchCache.get`), where any other render is handed it to
  * serve while Next.js fetches it again behind.
  */
-export function asRegeneration<T>(work: () => Promise<T>): Promise<T> {
-  return regenerations.run({ kind: 'regeneration' }, work);
+export function asRegeneration<T>(
+  work: () => Promise<T>,
+  kind: Regeneration['kind'] = 'regeneration',
+): Promise<T> {
+  return regenerations.run({ kind }, work);
 }
 
 /** Whether the render reading the cache is a regeneration (`asRegeneration`). */

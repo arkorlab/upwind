@@ -497,6 +497,11 @@ export class TagState {
     return this.#out.size;
   }
 
+  /** Only a completed pull can support sharing a render without asking the host again. */
+  syncedWithinHold(now: number): boolean {
+    return this.#syncedAt !== undefined && now - this.#syncedAt < this.#holdMs;
+  }
+
   /**
    * Bring the view up to the host's revision, unless it was brought up within the hold.
    *
@@ -515,10 +520,7 @@ export class TagState {
    * by another that a clock reading the same moment could not tell from it. Never rejects.
    */
   async sync(host: TagHost, now: number, options: { force?: boolean } = {}): Promise<boolean> {
-    const held = this.#syncedAt !== undefined && now - this.#syncedAt < this.#holdMs;
-    if (held && options.force !== true) {
-      return true;
-    }
+    if (options.force !== true && this.syncedWithinHold(now)) return true;
     return this.#pull(host, now);
   }
 

@@ -609,7 +609,7 @@ export function rewriteStatusVerdict(
     return failed('handed on for a rewrite status, though no middleware matcher covers it');
   }
   if (decided?.kind !== 'continue' || decided.rewriteStatus === undefined) {
-    return failed('handed on for a rewrite status, though no such middleware rewrite was kept');
+    return failed('handed on for a rewrite status, though no such middleware status was kept');
   }
-  return skipped("the application's middleware gave its rewrite a status");
+  return skipped("the application's middleware supplied a response status");
 }

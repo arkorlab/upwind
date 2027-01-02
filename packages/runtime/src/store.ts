@@ -86,7 +86,7 @@ export interface Store {
   readonly wholeForCrawlers?: true;
   readonly prerendersById: ReadonlyMap<string, Prerender>;
   readonly prerendersByPathname: ReadonlyMap<string, Prerender>;
-  /** Document shells per source route (`/[locale]` → its pages and patterns). */
+  /** Prerendered documents and GET handlers per source route, including blocking fallbacks. */
   readonly shellsByRoute: ReadonlyMap<string, RouteShells>;
   /** Static files shipped with the Function, by pathname. */
   readonly staticFiles: ReadonlyMap<string, StaticFile>;
@@ -164,15 +164,21 @@ function patternFor(pathname: string, route: string): RegExp {
 }
 
 function buildShells(
-  prerenders: readonly Prerender[],
+  manifest: RuntimeManifest,
   isDocument: (prerender: Prerender) => boolean,
 ): Map<string, RouteShells> {
+  // Even when Next.js classifies the built responses as 'route', the blocking output for
+  // unlisted generateStaticParams members has no classification. Its entrypoint identifies it.
+  const handlers = new Set<string>();
+  for (const entry of manifest.entrypoints) {
+    if (entry.kind === 'app-route') handlers.add(entry.pathname);
+  }
   const byRoute = new Map<
     string,
     { pages: Map<string, Prerender>; patterns: { pattern: RegExp; prerender: Prerender }[] }
   >();
-  for (const prerender of prerenders) {
-    if (!isDocument(prerender)) {
+  for (const prerender of manifest.prerenders) {
+    if (!isDocument(prerender) && !handlers.has(prerender.route)) {
       continue;
     }
     let entry = byRoute.get(prerender.route);
@@ -403,7 +409,7 @@ export function getStore(): Store {
     }),
     prerendersById,
     prerendersByPathname,
-    shellsByRoute: buildShells(manifest.prerenders, isDocument),
+    shellsByRoute: buildShells(manifest, isDocument),
     staticFiles,
     ...namedExactly(manifest, isDocument),
     dynamicRoutes: routerDynamicRoutes(manifest),
@@ -475,19 +481,23 @@ export function isClassShell(pathname: string, route: string): boolean {
 }
 
 /**
- * The document shell for a concrete URL of `route`, if the build produced one: under the route
+ * The outputs for `route`, if the build produced any: under the route
  * itself, or, for a locale's route of an application with `i18n`, under the page's
  * (`unlocalizedRoute`). Looked up under the locale's route alone, no page of such an application
  * was served from its shell by the Function: each was rendered whole, and a `fallback: true` member
  * the build left out came back rendered where Next.js answers with the fallback
  * (`middleware-rewrites`, "should rewrite to fallback: true page successfully").
  */
+export function shellsOf(store: Store, route: string): RouteShells | undefined {
+  const shells = store.shellsByRoute.get(route);
+  if (shells !== undefined) return shells;
+  const unlocalized = unlocalizedRoute(store, route);
+  return unlocalized === undefined ? undefined : store.shellsByRoute.get(unlocalized);
+}
+
+/** The output for this concrete URL, including a fallback that matches its pathname. */
 export function findShell(store: Store, route: string, pathname: string): Prerender | undefined {
-  let shells = store.shellsByRoute.get(route);
-  if (shells === undefined) {
-    const unlocalized = unlocalizedRoute(store, route);
-    shells = unlocalized === undefined ? undefined : store.shellsByRoute.get(unlocalized);
-  }
+  const shells = shellsOf(store, route);
   if (shells === undefined) {
     return undefined;
   }

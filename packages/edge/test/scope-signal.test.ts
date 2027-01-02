@@ -10,7 +10,7 @@ import {
   type TagDeltaEntry,
 } from '@stayingupwind/host/cache';
 import { env } from 'cloudflare:workers';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   condemnationOf,
@@ -205,6 +205,151 @@ describe('where a scope stands, as the edge comes to know it', () => {
   beforeEach(holdTime);
 
   afterEach(restore);
+
+  it.each([false, true])(
+    'reads an empty scope from headers and keeps its refresh schedule (announced=%s)',
+    async (announced) => {
+      const scopeId = scopeOfItsOwn();
+      const cache = `signals-${crypto.randomUUID()}`;
+      const empty = { ...UNMOVED, revision: 0, announced };
+      const answered = authority(() => empty);
+      const host = hostOf(cache, answered.source);
+      const behind: Promise<unknown>[] = [];
+      await look(runtimeOf(), host, scopeId, behind);
+      await Promise.all(behind);
+
+      const copies = await caches.open(cache);
+      const key = `https://cache.test.invalid/scope-signals/${scopeId}`;
+      const saved = await copies.match(key);
+      assert(saved !== undefined, 'the first isolate must keep its answer');
+      await expect(saved.json()).resolves.toStrictEqual(empty);
+
+      await vi.advanceTimersByTimeAsync(2 * SECOND);
+      const copy = await copies.match(key);
+      assert(copy !== undefined && copy.body !== null, 'older isolates still need the JSON');
+      const read = vi.spyOn(copy.body, 'getReader');
+      vi.spyOn(caches, 'open').mockResolvedValueOnce(copies);
+      vi.spyOn(copies, 'match').mockResolvedValueOnce(copy);
+      const other = runtimeOf();
+      await look(other, host, scopeId, behind);
+      await Promise.all(behind);
+      expect(read).not.toHaveBeenCalled();
+      expect(other.memory.scopes.get(scopeId)).toStrictEqual({
+        revision: 0,
+        invalidatedAt: null,
+        checkedAt: NOW + 2 * SECOND,
+      });
+      expect(answered.asked()).toBe(announced ? 1 : 2);
+    },
+  );
+
+  it('reads the invalidations from a later revision even with a leftover empty marker', async () => {
+    const scopeId = scopeOfItsOwn();
+    const cache = `signals-${crypto.randomUUID()}`;
+    const copies = await caches.open(cache);
+    const signals = { ...UNMOVED, revision: 7, invalidatedAt: NOW, tags: [tagged('news', 7, NOW)] };
+    await copies.put(
+      `https://cache.test.invalid/scope-signals/${scopeId}`,
+      Response.json(signals, {
+        headers: {
+          'cache-control': 'max-age=3600',
+          'x-arkor-kept-at': String(NOW),
+          'x-arkor-revision': '7',
+          'x-upwind-empty-signals': 'announced',
+        },
+      }),
+    );
+    const runtime = runtimeOf();
+    const answered = authority(() => UNMOVED);
+    await look(runtime, hostOf(cache, answered.source), scopeId);
+    expect(answered.asked()).toBe(0);
+    expect(runtime.memory.invalidations.of(scopeId)?.tags.get('news')).toBe(7);
+  });
+
+  it.each([0, 1])(
+    'refreshes a busy scope at revision %i once when the hold ends',
+    async (revision) => {
+      const scopeId = scopeOfItsOwn();
+      const cache = `signals-${crypto.randomUUID()}`;
+      const answered = authority(() => {
+        return {
+          revision: 2,
+          invalidatedAt: Date.now(),
+          tags: [],
+          truncated: false,
+          announced: true,
+        };
+      });
+      const runtime = runtimeOf();
+      const host = hostOf(cache, answered.source);
+      const behind: Promise<void>[] = [];
+      const request = {
+        runtime,
+        host,
+        waitUntil: (work: Promise<void>) => {
+          behind.push(work);
+        },
+      };
+      runtime.memory.scopes.set(scopeId, {
+        revision,
+        invalidatedAt: revision === 0 ? null : NOW,
+        checkedAt: NOW,
+      });
+      const ready = await caches.open(cache);
+      const gate = Promise.withResolvers<Cache>();
+      const opened = vi.spyOn(caches, 'open').mockReturnValueOnce(gate.promise);
+      await vi.advanceTimersByTimeAsync(100);
+      const scheduled = lookAtScope(request, scopeId, 'passthrough');
+      await lookAtScope(request, scopeId, 'passthrough');
+      await vi.advanceTimersByTimeAsync(149);
+      expect(opened).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      // The first request after the hold and the timer both need this same copy.
+      const expired = lookAtScope(request, scopeId);
+      const reads = opened.mock.calls.length;
+      gate.resolve(ready);
+      await Promise.all([scheduled, expired]);
+      expect(reads).toBe(1);
+      await Promise.all(behind);
+      expect(answered.asked()).toBe(1);
+      expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(2);
+      await lookAtScope(request, scopeId);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('checks an expired scope even if a scheduled refresh has not run', async () => {
+    const scopeId = scopeOfItsOwn();
+    const runtime = runtimeOf();
+    const answered = authority(() => {
+      return {
+        revision: 2,
+        invalidatedAt: Date.now(),
+        tags: [],
+        truncated: false,
+        announced: true,
+      };
+    });
+    const host = hostOf(`signals-${crypto.randomUUID()}`, answered.source);
+    const behind: Promise<void>[] = [];
+    const request = {
+      runtime,
+      host,
+      waitUntil: (work: Promise<void>) => {
+        behind.push(work);
+      },
+    };
+    runtime.memory.scopes.set(scopeId, { revision: 0, invalidatedAt: null, checkedAt: NOW });
+    const scheduled = lookAtScope(request, scopeId, 'passthrough');
+    vi.setSystemTime(NOW + 250);
+    await lookAtScope(request, scopeId);
+    await Promise.all(behind);
+    expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(2);
+    const opened = vi.spyOn(caches, 'open');
+    await vi.advanceTimersByTimeAsync(250);
+    await scheduled;
+    expect(opened).not.toHaveBeenCalled();
+  });
 
   it('is asked of the authority, taken in, and kept for the data center’s other isolates', async () => {
     const scopeId = scopeOfItsOwn();
@@ -937,8 +1082,10 @@ describe('what the authority says moved in a scope', () => {
     await look(runtime, hostOf(`signals-${crypto.randomUUID()}`, answered.source), scopeId, behind);
     await Promise.all(behind);
 
-    const told = withScopeRevision(runtime, scopeId, new Request('https://app.test/'));
+    const upstream = new Request('https://app.test/');
+    const told = withScopeRevision(runtime, scopeId, upstream);
 
+    expect(told).toBe(upstream);
     expect(untold.headers.has(SCOPE_REVISION_HEADER)).toBe(false);
     expect(parseScopeRevision(told.headers.get(SCOPE_REVISION_HEADER))).toStrictEqual({
       revision: 7,
