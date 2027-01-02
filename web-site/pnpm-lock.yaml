@@ -37,8 +37,8 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@fontsource/noto-sans-jp':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.2
+        version: 6.0.2
       '@stayingupwind/adapter':
         specifier: ^0.11.0
         version: 0.11.0(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
@@ -366,8 +366,8 @@ packages:
   '@fontsource-variable/noto-sans-jp@5.3.2':
     resolution: {integrity: sha512-cTSTDvPrhRmsn1Ks55chkQ364Tem6a0MVrFhgscMPf62CP6+vK27s3mLSZMyB0hwte7HafZ+g1EBtltPZGaJIA==}
 
-  '@fontsource/noto-sans-jp@5.3.2':
-    resolution: {integrity: sha512-u0L7ctzYPVNcNXSgnclPMaf/VTTmT5bE4FucRZFpQKnezCx9Q2HNFBgMGy6U6FfYkxdymu5WWstp3dxicyRsnA==}
+  '@fontsource/noto-sans-jp@6.0.2':
+    resolution: {integrity: sha512-nwBFO+U3y+jCxtxwFaMdw2MRoI1+b0N5nWNvtfzn6IB49Z5tumbYdgW3yxHT1L/MFP0RlKRTQ8IIk6zPWDBu/g==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2419,7 +2419,7 @@ snapshots:
 
   '@fontsource-variable/noto-sans-jp@5.3.2': {}
 
-  '@fontsource/noto-sans-jp@5.3.2': {}
+  '@fontsource/noto-sans-jp@6.0.2': {}
 
   '@img/colour@1.1.0': {}
 
