@@ -125,7 +125,7 @@ catalog:
   # A whole output chunk's syntax tree, handed over in a buffer rather than as one JSON string
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
-  oxc-parser: 0.161.0
+  oxc-parser: 0.165.1
   oxfmt: 0.85.0
   # In 1.5 and 1.6, chunk.imports includes lazy requires of optional ws addons, which the
   # adapter would reject as startup imports. These versions also miss tsconfig paths in a
