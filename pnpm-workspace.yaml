@@ -106,7 +106,7 @@ catalog:
   # It is here because the cheaper checks miss what CodeQL's `js/polynomial-redos` reports: a
   # pattern whose match attempt is linear but is attempted from every position in the subject is
   # quadratic, and neither `regexp/no-super-linear-backtracking` nor `no-super-linear-move` says so.
-  eslint-plugin-redos: 4.6.2
+  eslint-plugin-redos: 5.0.0
   eslint-plugin-regexp: 3.3.3
   eslint-plugin-security: 4.2.1
   eslint-plugin-sonarjs: 4.2.3

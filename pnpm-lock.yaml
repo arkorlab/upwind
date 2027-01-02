@@ -271,8 +271,8 @@ catalogs:
       specifier: 7.3.0
       version: 7.3.0
     eslint-plugin-redos:
-      specifier: 4.6.2
-      version: 4.6.2
+      specifier: 5.0.0
+      version: 5.0.0
     eslint-plugin-regexp:
       specifier: 3.3.3
       version: 3.3.3
@@ -442,7 +442,7 @@ importers:
         version: 7.3.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       eslint-plugin-redos:
         specifier: 'catalog:'
-        version: 4.6.2(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
+        version: 5.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       eslint-plugin-regexp:
         specifier: 'catalog:'
         version: 3.3.3(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
@@ -1307,9 +1307,6 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
-
-  '@dual-bundle/import-meta-resolve@4.2.1':
-    resolution: {integrity: sha512-id+7YRUgoUX6CgV0DtuhirQWodeeA7Lf4i2x71JS/vtA5pRb/hIGWlw+G6MeXvsM+MXrz0VAydTGElX1rAfgPg==}
 
   '@emnapi/core@2.0.0-beta.3':
     resolution: {integrity: sha512-KA+gOBtbifRATmUa/Gpf5C2B2EJ0r4brHUT3XSgACeHREcuiObXH56xd+B3fFsEFbUT04VBEe6MuZiCtMp0tQg==}
@@ -4026,8 +4023,8 @@ packages:
     peerDependencies:
       eslint: ^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0
 
-  eslint-plugin-redos@4.6.2:
-    resolution: {integrity: sha512-byNX+TkxAW+T3SzsW2URPJLcXUNtd9O7cI6NZg1ICcGWsYHOnOVb2SHDzxSfj5K2A3eOgTlG0ovEiTwbWanPoQ==}
+  eslint-plugin-redos@5.0.0:
+    resolution: {integrity: sha512-OMGbKnYv/kIw5jVhRJ7V+zs9BGAo8dMFpy1tGJQ+sSbiI0//9RKiKy29enYFcQFEswD6DMGhG5YQj4pYCZV6QA==}
     engines: {node: '>=22'}
     peerDependencies:
       eslint: '>= 3'
@@ -4963,36 +4960,36 @@ packages:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
-  recheck-jar@4.6.2:
-    resolution: {integrity: sha512-mm0x9Vew58cUtW1zBbR3/qLFLrpwnn0agmQPjgLMFPWN5gykaw3UqmdoVCRSpmuT5T00eo5SaFfRwrE5uXYobA==}
+  recheck-jar@5.0.0:
+    resolution: {integrity: sha512-pLsh9NM1gDqNX+hhzTNQ0BqMrdV1yK+K/E80VuVHs/IFmge5eqyrHl0FZ+q61+mDbyA2s1uSjqWamqIg8cPfeQ==}
 
-  recheck-linux-arm64@4.6.2:
-    resolution: {integrity: sha512-+RCQV4sCCQHNvOmyrWjYdDEExRZS0lzOvDWl0GLhkbXTWb2OBg2EhKtqkIwQPlc0ku1v0rqPmek9KZHtp6wvWQ==}
+  recheck-linux-arm64@5.0.0:
+    resolution: {integrity: sha512-IkUAeYR6cAIf5aNVxtejaCbLty6xqvwQUb5BdjzcfCwxV03JXNCpTa5dzNDgcUhj3G3B50V7V2Iq3IDlaizjIw==}
     cpu: [arm64]
     os: [linux]
 
-  recheck-linux-x64@4.6.2:
-    resolution: {integrity: sha512-jOUS5qrMh6aZilbaiPdzQf97/DdiI/ZBZcD1mLrtfaLhJKuLeTOXSqDsyKdhHc2ElZW3KVBhLKzTr7zipoBABQ==}
+  recheck-linux-x64@5.0.0:
+    resolution: {integrity: sha512-ljFAZeM39GAN/qyG+KG1w0dYN32aun2D61xJtIk6mcoRh1N7sPDXFfra5nc1lF84SDdrrOTz2iNgsyBaM64a6A==}
     cpu: [x64]
     os: [linux]
 
-  recheck-macos-arm64@4.6.2:
-    resolution: {integrity: sha512-ngvCW6Uz581hKACiofmxzs5NynU5ntkp3yz4TpdXhUynEz0Ek8DfveYx8HvaCI1UEZ+eFD9M+cePsK5erTmc+w==}
+  recheck-macos-arm64@5.0.0:
+    resolution: {integrity: sha512-5nkqakdcZ/IPWZeGDFX9l+1xVt+u8WGg+vufDePiDV8Y68Bj1ecAsjM2MHetZE6pmCv0XMYz/KQozytVzCsbJw==}
     cpu: [arm64]
     os: [darwin]
 
-  recheck-macos-x64@4.6.2:
-    resolution: {integrity: sha512-iEN67CpluJLbd2XkEcdjelDSi2+vgp55TVvjjlKybUhuIWza0DMNo2zwdEG4ZsvLpvYR5vV6Y06x69ywBsrXkw==}
+  recheck-macos-x64@5.0.0:
+    resolution: {integrity: sha512-bNKHI8TEMFtIZeTJznSI05nrQdoBDp3fsthQok1+s9mUi67DN1I4JaFyhvrNh0uGrcaxukTa4LLw1gCCc8iz0g==}
     cpu: [x64]
     os: [darwin]
 
-  recheck-windows-x64@4.6.2:
-    resolution: {integrity: sha512-HeREed9Ua++XDjqYavQO2/tWq7PO4wkRm70reVab//WNwzNu0ct0x3x3cj5sS+6sohd8N2XTWvcMKAHTZ5nAng==}
+  recheck-windows-x64@5.0.0:
+    resolution: {integrity: sha512-se8igWhYfWJoAtPT/e4ly3efOcyRcFHUqlvHZNkGLvQpSOszbE8Q1CJ10cDsGOGOpaexvol/CqCcN31zQQC99g==}
     cpu: [x64]
     os: [win32]
 
-  recheck@4.6.2:
-    resolution: {integrity: sha512-u4aJX9skFz5VLMwEGtNv4BavU4qo6dSds/NZiJhoJ0QP1OJ0/VLbztD4nC4mlRuVM+Tj9kssGky4ysrIzRTA2Q==}
+  recheck@5.0.0:
+    resolution: {integrity: sha512-alXTTsyyJkU0s6QxlG85YzjM7xjIYGCWjXrxtI0+vg44vaY+MqTFSlIXxKXZyJOV9d317vPLX977KSDpmthH9A==}
     engines: {node: '>=22'}
 
   redis-errors@1.2.0:
@@ -5181,8 +5178,8 @@ packages:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
 
-  synckit@0.12.3:
-    resolution: {integrity: sha512-U+/AXT6LWsxnj2vz9HeUuPWBNgdWxjyIEjEPdbJARC9txmgPzo2VEdqnFo4hHaNyMPtycyVJrSaQYeQv/PoyyA==}
+  synckit@0.12.6:
+    resolution: {integrity: sha512-Z1YecCftKMEqT0teqsrVHY7NmPbpzf9kS5Jtxg+iVsCvf7QEXAZV26kEeiH5XWx4bmUwnHyN3mBEy8IDTq7h8g==}
     engines: {node: ^14.18.0 || >=16.0.0}
 
   tapable@2.3.3:
@@ -5639,8 +5636,6 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
-
-  '@dual-bundle/import-meta-resolve@4.2.1': {}
 
   '@emnapi/core@2.0.0-beta.3':
     dependencies:
@@ -7368,10 +7363,10 @@ snapshots:
       '@eslint-community/eslint-utils': 4.10.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
 
-  eslint-plugin-redos@4.6.2(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2)):
+  eslint-plugin-redos@5.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2)):
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
-      recheck: 4.6.2
+      recheck: 5.0.0
 
   eslint-plugin-regexp@3.3.3(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2)):
     dependencies:
@@ -8432,34 +8427,34 @@ snapshots:
 
   react@19.3.1: {}
 
-  recheck-jar@4.6.2:
+  recheck-jar@5.0.0:
     optional: true
 
-  recheck-linux-arm64@4.6.2:
+  recheck-linux-arm64@5.0.0:
     optional: true
 
-  recheck-linux-x64@4.6.2:
+  recheck-linux-x64@5.0.0:
     optional: true
 
-  recheck-macos-arm64@4.6.2:
+  recheck-macos-arm64@5.0.0:
     optional: true
 
-  recheck-macos-x64@4.6.2:
+  recheck-macos-x64@5.0.0:
     optional: true
 
-  recheck-windows-x64@4.6.2:
+  recheck-windows-x64@5.0.0:
     optional: true
 
-  recheck@4.6.2:
+  recheck@5.0.0:
     dependencies:
-      synckit: 0.12.3
+      synckit: 0.12.6
     optionalDependencies:
-      recheck-jar: 4.6.2
-      recheck-linux-arm64: 4.6.2
-      recheck-linux-x64: 4.6.2
-      recheck-macos-arm64: 4.6.2
-      recheck-macos-x64: 4.6.2
-      recheck-windows-x64: 4.6.2
+      recheck-jar: 5.0.0
+      recheck-linux-arm64: 5.0.0
+      recheck-linux-x64: 5.0.0
+      recheck-macos-arm64: 5.0.0
+      recheck-macos-x64: 5.0.0
+      recheck-windows-x64: 5.0.0
 
   redis-errors@1.2.0: {}
 
@@ -8732,9 +8727,8 @@ snapshots:
 
   supports-color@10.2.2: {}
 
-  synckit@0.12.3:
+  synckit@0.12.6:
     dependencies:
-      '@dual-bundle/import-meta-resolve': 4.2.1
       '@pkgr/core': 0.3.6
 
   tapable@2.3.3: {}
